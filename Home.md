@@ -2,15 +2,28 @@
 
 这个 wiki 按工程任务拆分。建议先读架构总览，再根据要做的事进入对应页面。
 
-## 推荐阅读顺序
+## 手把手课程
+
+如果读者是第一次接触这套框架，优先按这个顺序读。每一篇都用一个具体例子从零开始写代码，然后逐步加功能。
+
+1. [手把手系列总览](Hands-On-Series)
+2. [手把手 1：从零写一个自定义状态](Hands-On-Custom-State)
+3. [手把手 2：从零绑定按键并接入状态机](Hands-On-Controller-Binding)
+4. [手把手 3：从零写一个自定义过渡行为](Hands-On-Custom-Transition)
+5. [手把手 4：从零写一个 UDP 自定义遥控器驱动](Hands-On-Custom-Input-Driver)
+6. [手把手 5：把示例升级到工程上限](Hands-On-High-Ceiling)
+
+## 参考手册
+
+这些页面用于查字段、查原理、查设计边界。
 
 1. [架构总览](Architecture)
 2. [遥控器 YAML 配置](Remote-Config)
 3. [状态机 YAML 配置](State-Machine-Config)
 4. [YAML 字段完整参考](YAML-Reference)
-5. [手把手添加自定义状态](Custom-State)
-6. [自定义过渡行为](Custom-Transition)
-7. [手把手添加自定义遥控器驱动](Custom-Input-Driver)
+5. [自定义状态参考](Custom-State)
+6. [自定义过渡行为参考](Custom-Transition)
+7. [自定义遥控器驱动参考](Custom-Input-Driver)
 8. [框架底层运行原理](Framework-Internals)
 9. [高级配置范式](Advanced-Recipes)
 10. [发布保护与公开版同步](Release-Protection)
@@ -26,13 +39,13 @@
 
 想写一个新动作状态：
 
-- 从 [手把手添加自定义状态](Custom-State) 开始。
+- 从 [手把手 1：从零写一个自定义状态](Hands-On-Custom-State) 开始。
 - 需要更复杂的进入、退出动作时，看 [自定义过渡行为](Custom-Transition)。
 
 想接入新的遥控器或协议：
 
 - 先看 [遥控器 YAML 配置](Remote-Config)，确认是否只改 YAML 就够。
-- 如果需要读串口、CRSF、SBUS、UDP、自定义 HID，再看 [手把手添加自定义遥控器驱动](Custom-Input-Driver)。
+- 如果需要读串口、CRSF、SBUS、UDP、自定义 HID，再看 [手把手 4：从零写一个 UDP 自定义遥控器驱动](Hands-On-Custom-Input-Driver)。
 - 想理解 failsafe、edge、level、publish_on_change 的底层细节，看 [框架底层运行原理](Framework-Internals)。
 
 想把配置写到更高上限：
