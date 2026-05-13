@@ -7,11 +7,14 @@
 1. [架构总览](Architecture)
 2. [遥控器 YAML 配置](Remote-Config)
 3. [状态机 YAML 配置](State-Machine-Config)
-4. [手把手添加自定义状态](Custom-State)
-5. [自定义过渡行为](Custom-Transition)
-6. [手把手添加自定义遥控器驱动](Custom-Input-Driver)
-7. [发布保护与公开版同步](Release-Protection)
-8. [调试、验证与常见问题](Debugging)
+4. [YAML 字段完整参考](YAML-Reference)
+5. [手把手添加自定义状态](Custom-State)
+6. [自定义过渡行为](Custom-Transition)
+7. [手把手添加自定义遥控器驱动](Custom-Input-Driver)
+8. [框架底层运行原理](Framework-Internals)
+9. [高级配置范式](Advanced-Recipes)
+10. [发布保护与公开版同步](Release-Protection)
+11. [调试、验证与常见问题](Debugging)
 
 ## 按任务查找
 
@@ -19,6 +22,7 @@
 
 - 看 [遥控器 YAML 配置](Remote-Config) 的 `sources -> controls -> outputs`。
 - 如果这个按键要切状态，再看 [状态机 YAML 配置](State-Machine-Config) 的 `remote_events` 和 `states.*.transitions`。
+- 不确定字段含义时，看 [YAML 字段完整参考](YAML-Reference)。
 
 想写一个新动作状态：
 
@@ -29,6 +33,11 @@
 
 - 先看 [遥控器 YAML 配置](Remote-Config)，确认是否只改 YAML 就够。
 - 如果需要读串口、CRSF、SBUS、UDP、自定义 HID，再看 [手把手添加自定义遥控器驱动](Custom-Input-Driver)。
+- 想理解 failsafe、edge、level、publish_on_change 的底层细节，看 [框架底层运行原理](Framework-Internals)。
+
+想把配置写到更高上限：
+
+- 看 [高级配置范式](Advanced-Recipes)。
 
 想发布公开版并删除高危动作：
 
