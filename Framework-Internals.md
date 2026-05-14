@@ -393,7 +393,7 @@ dt = 0.02
   -> publish_state_machine_info_if_due(events)
 ```
 
-过渡期间不会调用当前状态的 `on_update()`，而是调用 transition hook。
+普通过渡期间不会直接调用当前状态的 `on_update()`，而是调用 transition hook。`dual_running_blend` 是例外：它会在 transition hook 内部调用旧状态和新状态的 `get_transition_frame()`，再混合后写入 `motor_target`。
 
 ## 15. joy_callback 和 remote event
 
@@ -533,8 +533,21 @@ state_elapsed = 0
 pending = None
 active = None
 fired_after_rules.clear()
-current.on_enter(ctx)
+current.on_transition_commit(ctx, from_state, profile)
 ```
+
+默认 `on_transition_commit()` 会调用 `on_enter()`。`RobotControlState` 在 `dual_running_blend` 这种目标状态已经提前运行的过渡里，会跳过重复的 `on_enter()`，避免目标动作在过渡结束瞬间重新初始化。
+
+`dual_running_blend` 的采样流程：
+
+```text
+from_frame = from_state.get_transition_frame(role="from")
+to_frame = to_state.get_transition_frame(role="to")
+alpha = enter_progress
+motor = lerp(from_frame, to_frame, alpha)
+```
+
+`RobotControlState.get_transition_frame()` 默认调用 `get_motor_frame(ctx, ctx.dt)`。节点不参与采样逻辑，`BxiExample` 只负责发送最终的 `motor_target`。
 
 ## 20. action 解析
 

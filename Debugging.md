@@ -105,7 +105,7 @@ Mermaid 文件可以贴到支持 Mermaid 的 Markdown 查看器。
 
 - `on_update()` 是否调用 `ctx.set_motor_target()`。
 - `timer_callback()` 中是否有 `motor_target`。
-- 状态是否处于 transition 中，transition 期间不会调用当前状态 `on_update()`。
+- 状态是否处于 transition 中。普通过渡期间不会调用当前状态 `on_update()`；`dual_running_blend` 会调用状态的 `get_transition_frame()`，再混合后发给电机。
 - 是否刚进入状态就被安全逻辑切到其他状态。
 
 ## 8. 切换时机器人突然软掉
@@ -117,7 +117,16 @@ Mermaid 文件可以贴到支持 Mermaid 的 Markdown 查看器。
 - `first_frame_ramp_kp` 的 `data.kp_start` 是否是你期望的值。
 - `kp/kd` 数组 shape 是否和 dof 数一致。
 
-## 9. publish_on_change 下机器人突然停
+## 9. dual_running_blend 没有运行混合效果
+
+检查：
+
+- 状态是否实现了 `get_motor_frame()` 或 `get_transition_frame()`。
+- `get_motor_frame()` 是否只返回 `(qpos, kp, kd)`，没有直接调用 `ctx.set_motor_target()`。
+- `transition.data.run_from` / `run_to` 是否为 `true`。
+- 某一侧采样不到时，是否被 `from_fallback` / `to_fallback` 退化成了 `last_motor` 或 `first_frame`。
+
+## 10. publish_on_change 下机器人突然停
 
 正常设计里，`publish_on_change: true` 只是减少重复发布，不应该导致机器人因为输入没变而停下。
 
@@ -128,7 +137,7 @@ Mermaid 文件可以贴到支持 Mermaid 的 Markdown 查看器。
 - `timeout_ms` 是否过小。
 - driver 在设备连接但值不变时是否调用了 `touch_runtime_sources_with_prefix()`。
 
-## 10. 摇杆不动触发 failsafe
+## 11. 摇杆不动触发 failsafe
 
 这是 driver 心跳问题。
 
@@ -142,7 +151,7 @@ Mermaid 文件可以贴到支持 Mermaid 的 Markdown 查看器。
   -> 不 touch，让 timeout_ms/failsafe 生效
 ```
 
-## 11. Ctrl+C 无法退出遥控器节点
+## 12. Ctrl+C 无法退出遥控器节点
 
 driver 不能永久阻塞在 `read()`。
 
@@ -153,7 +162,7 @@ driver 不能永久阻塞在 `read()`。
 - 循环里是否定期检查 `stop_flag_`。
 - `stop()` 是否能关闭 fd 或打断阻塞。
 
-## 12. 多个输出写同一个 btn
+## 13. 多个输出写同一个 btn
 
 检查：
 
@@ -170,7 +179,7 @@ outputs:
 
 调试阶段可以用 `error` 尽早发现配置冲突。
 
-## 13. release 脚本删多了或没删干净
+## 14. release 脚本删多了或没删干净
 
 检查：
 
@@ -195,7 +204,7 @@ python3 tools/sanitize_release.py \
 rg "BackFlipState|ForwardFlipState|back_flip|forward_flip" dist/public_release
 ```
 
-## 14. 最小验证 checklist
+## 15. 最小验证 checklist
 
 新增状态后：
 

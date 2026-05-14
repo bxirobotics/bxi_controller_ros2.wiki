@@ -1,4 +1,4 @@
-# 手把手 5：从零写一个 UDP 自定义遥控器驱动
+# 手把手 6：从零写一个 UDP 自定义遥控器驱动
 
 本课从零写一个具体 driver：
 
@@ -650,4 +650,4 @@ if (ready == 0) {
 11. timeout/failsafe 行为符合你的生产策略。
 ```
 
-下一课：[手把手 6：把示例升级到工程上限](Hands-On-High-Ceiling)。
+下一课：[手把手 7：把示例升级到工程上限](Hands-On-High-Ceiling)。

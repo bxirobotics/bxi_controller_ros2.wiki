@@ -11,8 +11,9 @@
 3. [手把手 2：从零添加模型动作状态](Hands-On-Model-State)
 4. [手把手 3：从零绑定按键并接入状态机](Hands-On-Controller-Binding)
 5. [手把手 4：从零写一个自定义过渡行为](Hands-On-Custom-Transition)
-6. [手把手 5：从零写一个 UDP 自定义遥控器驱动](Hands-On-Custom-Input-Driver)
-7. [手把手 6：把示例升级到工程上限](Hands-On-High-Ceiling)
+6. [手把手 5：从零使用双状态运行混合过渡](Hands-On-Dual-Running-Blend)
+7. [手把手 6：从零写一个 UDP 自定义遥控器驱动](Hands-On-Custom-Input-Driver)
+8. [手把手 7：把示例升级到工程上限](Hands-On-High-Ceiling)
 
 ## 参考手册
 
@@ -44,11 +45,12 @@
 - 从 [手把手 1：从零写一个自定义状态](Hands-On-Custom-State) 开始。
 - 如果这个动作依赖 `.npz` / `.onnx`，继续看 [手把手 2：从零添加模型动作状态](Hands-On-Model-State)。
 - 需要更复杂的进入、退出动作时，看 [自定义过渡行为](Custom-Transition)。
+- 想让两个状态在过渡中同时运行并混合输出时，看 [手把手 5：从零使用双状态运行混合过渡](Hands-On-Dual-Running-Blend)。
 
 想接入新的遥控器或协议：
 
 - 先看 [遥控器 YAML 配置](Remote-Config)，确认是否只改 YAML 就够。
-- 如果需要读串口、CRSF、SBUS、UDP、自定义 HID，再看 [手把手 5：从零写一个 UDP 自定义遥控器驱动](Hands-On-Custom-Input-Driver)。
+- 如果需要读串口、CRSF、SBUS、UDP、自定义 HID，再看 [手把手 6：从零写一个 UDP 自定义遥控器驱动](Hands-On-Custom-Input-Driver)。
 - 想理解 failsafe、edge、level、publish_on_change 的底层细节，看 [框架底层运行原理](Framework-Internals)。
 
 想把配置写到更高上限：

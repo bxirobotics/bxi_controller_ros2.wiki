@@ -138,6 +138,17 @@ transition_profiles:
     data:
       kp_start: zero
       kd_start: target
+
+  dual_running_blend:
+    duration: 0.3
+    exit_behavior: none
+    enter_behavior: dual_running_blend
+    data:
+      curve: smoothstep
+      run_from: true
+      run_to: true
+      from_fallback: last_motor
+      to_fallback: first_frame
 ```
 
 字段：
@@ -156,6 +167,7 @@ transition_profiles:
 - `none`：不做特殊处理。
 - `hold_last_motor`：保持上一帧电机目标。
 - `first_frame_ramp_kp`：目标角度为新状态第一帧，`kp/kd` 按进度渐变。
+- `dual_running_blend`：旧状态和新状态都持续生成电机目标，输出为两侧 `(qpos, kp, kd)` 按进入进度混合后的结果。
 
 `first_frame_ramp_kp` 的 `data`：
 
@@ -165,6 +177,20 @@ transition_profiles:
 - `kd_start` 同理。
 
 `data` 不是状态机核心字段。状态机只保存和透传它，具体含义由 `robot_state_base.py` 或状态类解释。
+
+`dual_running_blend` 的 `data`：
+
+- `curve`：混合曲线，支持 `linear`、`smoothstep`、`smootherstep`，默认 `linear`。
+- `run_from`：是否采样旧状态运行输出，默认 `true`。
+- `run_to`：是否采样新状态运行输出，默认 `true`。
+- `from_fallback`：旧状态采样不到时使用什么，默认 `last_motor`。
+- `to_fallback`：新状态采样不到时使用什么，默认 `first_frame`。
+
+fallback 可选：
+
+- `last_motor` / `hold_last_motor`：上一帧实际发给电机的目标。
+- `first_frame`：对应状态的 `get_first_frame(ctx)`。
+- `none`：不使用退路。
 
 ## 6. speed_profiles
 

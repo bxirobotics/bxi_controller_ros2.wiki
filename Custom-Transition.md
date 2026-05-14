@@ -20,7 +20,7 @@
   新状态.on_enter_transition(ctx, from_state, enter_progress, transition)
 
 过渡结束：
-  新状态.on_enter(ctx)
+  新状态.on_transition_commit(ctx, from_state, transition)
 ```
 
 注意：进入侧在退出侧之后调用。如果两边都写 `ctx.set_motor_target()`，进入侧通常会覆盖退出侧。
@@ -68,6 +68,7 @@ TransitionProfile(
 
 - `hold_last_motor`：保持上一帧电机目标。
 - `first_frame_ramp_kp`：目标角度使用新状态第一帧，`kp/kd` 随 `progress` 增大。
+- `dual_running_blend`：旧状态和新状态都继续生成电机目标，然后把两边的 `(qpos, kp, kd)` 按进入进度混合输出。
 
 `first_frame_ramp_kp` 会调用目标状态的：
 
@@ -76,6 +77,56 @@ get_first_frame(ctx)
 ```
 
 如果目标状态没有第一帧，就退化成保持上一帧目标。
+
+`dual_running_blend` 会调用状态的：
+
+```python
+get_transition_frame(ctx, role, transition)
+```
+
+`RobotControlState` 的默认实现会调用：
+
+```python
+get_motor_frame(ctx, ctx.dt)
+```
+
+所以推荐把“计算一帧电机目标”的代码放进 `get_motor_frame()`，让 `on_update()` 和 `dual_running_blend` 共用。`get_motor_frame()` 和 `get_transition_frame()` 只返回 `(qpos, kp, kd)`，不要调用 `ctx.set_motor_target()`，也不要请求切状态。
+
+常用配置：
+
+```yaml
+transition_profiles:
+  dual_running_blend:
+    duration: 0.3
+    exit_behavior: none
+    enter_behavior: dual_running_blend
+    data:
+      curve: smoothstep
+      run_from: true
+      run_to: true
+      from_fallback: last_motor
+      to_fallback: first_frame
+```
+
+字段含义：
+
+- `curve`：混合曲线，支持 `linear`、`smoothstep`、`smootherstep`。
+- `run_from`：是否运行旧状态并采样，默认 `true`。
+- `run_to`：是否运行新状态并采样，默认 `true`。
+- `from_fallback`：旧状态采样不到时的退路，默认 `last_motor`。
+- `to_fallback`：新状态采样不到时的退路，默认 `first_frame`。
+
+fallback 可选：
+
+- `last_motor` / `hold_last_motor`：上一帧实际发给电机的目标。
+- `first_frame`：目标状态 `get_first_frame(ctx)`。
+- `none`：没有退路，另一侧有帧就直接用另一侧。
+
+`dual_running_blend` 的目标状态会在过渡期间提前运行。提交进入时，`RobotControlState.on_transition_commit()` 会跳过重复的 `on_enter()`，避免目标状态在过渡结束瞬间重新回到第一帧。
+
+目标状态第一次被采样前会调用 `on_transition_runtime_enter(ctx, transition)`。默认实现会调用 `on_enter(ctx)`，如果目标状态过渡采样前需要特殊初始化，可以重写这个接口。
+
+注意：状态机仍沿用现有生命周期，旧状态的 `on_exit()` 会在过渡开始时调用。当前内置状态的 `on_exit()` 只保存上一状态电机信息，不会销毁模型，所以仍可被采样。如果你自己写的状态要用 `dual_running_blend`，不要在 `on_exit()` 里释放过渡采样还需要的模型、缓存或动作数据。
 
 ## 4. 什么时候改 robot_state_base.py
 

@@ -669,6 +669,17 @@ soft_switch:
   exit_behavior: hold_last_motor
   enter_behavior: hold_last_motor
   data: {}
+
+dual_running_blend:
+  duration: 0.3
+  exit_behavior: none
+  enter_behavior: dual_running_blend
+  data:
+    curve: smoothstep
+    run_from: true
+    run_to: true
+    from_fallback: last_motor
+    to_fallback: first_frame
 ```
 
 字段：
@@ -680,6 +691,23 @@ soft_switch:
 - `exit_behavior`：退出侧行为名。
 - `enter_behavior`：进入侧行为名。
 - `data`：行为私有数据，必须是 map。
+
+内置机器人过渡行为：
+
+- `none`：不额外输出。
+- `hold_last_motor`：保持上一帧电机目标。
+- `first_frame_ramp_kp`：使用目标状态第一帧，按进入进度渐变 `kp/kd`。
+- `dual_running_blend`：旧状态和新状态都继续生成电机目标，按进入进度混合两侧 `(qpos, kp, kd)`。
+
+`dual_running_blend.data`：
+
+- `curve`：`linear`、`smoothstep`、`smootherstep`，默认 `linear`。
+- `run_from`：是否运行旧状态采样，默认 `true`。
+- `run_to`：是否运行新状态采样，默认 `true`。
+- `from_fallback`：旧状态采样不到时的退路，默认 `last_motor`。
+- `to_fallback`：新状态采样不到时的退路，默认 `first_frame`。
+
+fallback 支持 `last_motor`、`hold_last_motor`、`first_frame`、`none`。
 
 ## 14. speed_profiles
 

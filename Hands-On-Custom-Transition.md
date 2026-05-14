@@ -48,7 +48,7 @@ src/bxi_example_py_elf3/bxi_example_py_elf3/state_machine.py
   新状态.on_enter_transition(ctx, from_state, enter_progress, transition)
 
 过渡结束：
-  新状态.on_enter(ctx)
+  新状态.on_transition_commit(ctx, from_state, transition)
 ```
 
 进入侧在退出侧后面调用。如果两边都 `ctx.set_motor_target()`，进入侧会覆盖退出侧。
@@ -420,4 +420,4 @@ transition.data 是行为私有参数
 state_machine.py 不应该硬编码 enter_kp_start 这类字段
 ```
 
-下一课：[手把手 5：从零写一个 UDP 自定义遥控器驱动](Hands-On-Custom-Input-Driver)。
+下一课：[手把手 5：从零使用双状态运行混合过渡](Hands-On-Dual-Running-Blend)。

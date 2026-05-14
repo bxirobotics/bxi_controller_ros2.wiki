@@ -214,6 +214,23 @@ class WaveMotionState(RobotControlState):
             return None
         return self._motor_frame(qpos, policy.kps, policy.kds)
 
+    def get_motor_frame(self, ctx: BxiExample, dt: float) -> Optional[MotorFrame]:
+        policy = self._policy(ctx)
+        if policy.timestep > policy.end_frame:
+            return None
+
+        qpos = policy.inference_step(
+            ctx.current_q,
+            ctx.current_dq,
+            ctx.current_quat_wxyz,
+            ctx.current_omega,
+        )
+
+        if self.playing:
+            policy.timestep += 1
+
+        return self._motor_frame(qpos, policy.kps, policy.kds)
+
     def on_update(self, ctx: BxiExample, dt: float) -> None:
         if ctx.is_orientation_unsafe(ctx.current_quat_xyzw):
             ctx.request_state("zero_torque", trigger="safety")
@@ -230,16 +247,9 @@ class WaveMotionState(RobotControlState):
             )
             return
 
-        qpos = policy.inference_step(
-            ctx.current_q,
-            ctx.current_dq,
-            ctx.current_quat_wxyz,
-            ctx.current_omega,
-        )
-        ctx.set_motor_target(qpos, policy.kps, policy.kds)
-
-        if self.playing:
-            policy.timestep += 1
+        frame = self.get_motor_frame(ctx, dt)
+        if frame is not None:
+            ctx.set_motor_target(*frame)
 
     def on_action(self, ctx: BxiExample, action_name: str) -> bool:
         if action_name != "toggle_motion_pause":

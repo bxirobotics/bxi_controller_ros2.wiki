@@ -1,6 +1,6 @@
-# 手把手 6：把示例升级到工程上限
+# 手把手 7：把示例升级到工程上限
 
-本课把前四课组合起来，构建一个接近工程上限的完整示例。
+本课把前面课程组合起来，构建一个接近工程上限的完整示例。
 
 目标：
 
@@ -9,6 +9,7 @@ SinWaveState
   -> 支持键盘、手柄、UDP driver 三种入口
   -> 支持安全确认
   -> 使用自定义过渡
+  -> 可切换到双状态运行混合过渡
   -> 支持 pause action
   -> 有自动返回
   -> 状态图可视化
@@ -159,7 +160,7 @@ outputs:
 
 ## 6. 自定义过渡 profile
 
-来自第 3 课：
+来自前面的过渡课程：
 
 ```yaml
 transition_profiles:
@@ -173,7 +174,18 @@ transition_profiles:
       kp_start: zero
       kd_start: target
       curve: smoothstep
+
+  running_blend_switch:
+    duration: 0.3
+    exit_behavior: none
+    enter_behavior: dual_running_blend
+    data:
+      curve: smoothstep
+      from_fallback: last_motor
+      to_fallback: first_frame
 ```
+
+`pose_blend_switch` 适合只对齐目标状态第一帧；`running_blend_switch` 适合两个状态都要在过渡期间持续生成动作的场景。
 
 ## 7. 状态配置
 
@@ -305,6 +317,7 @@ protected_states:
 - `transition.data` 私有参数。
 - 状态第一帧。
 - 姿态和 gain 同时渐变。
+- 双状态运行并混合输出。
 
 发布层上限：
 

@@ -15,6 +15,7 @@ SinWaveState
 - action 暂停。
 - 第一帧。
 - 自定义过渡行为。
+- 双状态运行混合过渡。
 - 自定义遥控器 driver。
 - 复杂组合键。
 - 发布保护。
@@ -80,9 +81,21 @@ SinWaveState
 - 在 YAML 中定义 profile。
 - 用 inline transition 覆盖单次切换。
 
-### 第 5 课：从零写一个 UDP 自定义遥控器驱动
+### 第 5 课：从零使用双状态运行混合过渡
 
-页面：[手把手 5：从零写一个 UDP 自定义遥控器驱动](Hands-On-Custom-Input-Driver)
+页面：[手把手 5：从零使用双状态运行混合过渡](Hands-On-Dual-Running-Blend)
+
+你会写配置和少量状态代码：
+
+- 使用 `dual_running_blend`。
+- 让旧状态和新状态在过渡期间同时生成电机目标。
+- 配置 `curve`、`run_from`、`run_to` 和 fallback。
+- 理解 `get_motor_frame()` 和 `get_transition_frame()`。
+- 在需要时重写纯采样逻辑。
+
+### 第 6 课：从零写一个 UDP 自定义遥控器驱动
+
+页面：[手把手 6：从零写一个 UDP 自定义遥控器驱动](Hands-On-Custom-Input-Driver)
 
 你会写 C++：
 
@@ -95,9 +108,9 @@ SinWaveState
 - 用 `nc -u` 手动发包测试。
 - 正确处理 Ctrl+C、failsafe 和心跳。
 
-### 第 6 课：把示例升级到工程上限
+### 第 7 课：把示例升级到工程上限
 
-页面：[手把手 6：把示例升级到工程上限](Hands-On-High-Ceiling)
+页面：[手把手 7：把示例升级到工程上限](Hands-On-High-Ceiling)
 
 你会把前面的内容组合起来：
 
@@ -106,6 +119,7 @@ SinWaveState
 - 三档开关用 enum。
 - 高危动作需要双确认。
 - 动作状态有自定义过渡。
+- 动作状态使用双状态运行混合过渡。
 - 状态机导出图。
 - 发布保护删除内部状态。
 
@@ -119,6 +133,7 @@ SinWaveState
   -> 配状态机转换
   -> 配进入/退出过渡
   -> 写自定义过渡行为
+  -> 使用双状态运行混合过渡
   -> 接入新遥控器协议
   -> 调试状态机信息
   -> 发布时删除高危动作

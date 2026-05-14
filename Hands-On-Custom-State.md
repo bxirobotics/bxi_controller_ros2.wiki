@@ -136,7 +136,7 @@ class SinWaveState(RobotControlState):
         qpos = ctx.joint_nominal_pos.copy()
         return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
 
-    def on_update(self, ctx: BxiExample, dt: float) -> None:
+    def get_motor_frame(self, ctx: BxiExample, dt: float) -> Optional[MotorFrame]:
         if self.base_qpos is None:
             self.base_qpos = ctx.joint_nominal_pos.copy()
 
@@ -145,7 +145,7 @@ class SinWaveState(RobotControlState):
         qpos[self.joint] += self.amplitude * math.sin(
             2.0 * math.pi * self.frequency * self.elapsed
         )
-        ctx.set_motor_target(qpos, ctx.joint_kp, ctx.joint_kd)
+        return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
 ```
 
 这个状态生命周期：
@@ -155,7 +155,7 @@ class SinWaveState(RobotControlState):
   -> 重置 elapsed
   -> 保存基础姿态
 
-每个控制周期 on_update
+每个控制周期 get_motor_frame
   -> elapsed += dt
   -> 计算 sin
   -> 输出电机目标
@@ -504,11 +504,7 @@ class SinWaveState(RobotControlState):
         qpos = ctx.joint_nominal_pos.copy()
         return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
 
-    def on_update(self, ctx: BxiExample, dt: float) -> None:
-        if ctx.is_orientation_unsafe(ctx.current_quat_xyzw):
-            ctx.request_state("zero_torque", trigger="safety")
-            return
-
+    def get_motor_frame(self, ctx: BxiExample, dt: float) -> Optional[MotorFrame]:
         if self.base_qpos is None:
             self.base_qpos = ctx.joint_nominal_pos.copy()
 
@@ -519,7 +515,16 @@ class SinWaveState(RobotControlState):
         qpos[self.joint] += self.amplitude * math.sin(
             2.0 * math.pi * self.frequency * self.elapsed
         )
-        ctx.set_motor_target(qpos, ctx.joint_kp, ctx.joint_kd)
+        return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
+
+    def on_update(self, ctx: BxiExample, dt: float) -> None:
+        if ctx.is_orientation_unsafe(ctx.current_quat_xyzw):
+            ctx.request_state("zero_torque", trigger="safety")
+            return
+
+        frame = self.get_motor_frame(ctx, dt)
+        if frame is not None:
+            ctx.set_motor_target(*frame)
 
         if self.duration > 0.0 and self.elapsed >= self.duration:
             ctx.request_state(

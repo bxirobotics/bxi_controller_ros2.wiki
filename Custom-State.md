@@ -105,7 +105,7 @@ class SinWaveState(RobotControlState):
         qpos = ctx.joint_nominal_pos.copy()
         return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
 
-    def on_update(self, ctx: BxiExample, dt: float) -> None:
+    def get_motor_frame(self, ctx: BxiExample, dt: float) -> Optional[MotorFrame]:
         if self.base_qpos is None:
             self.base_qpos = ctx.joint_nominal_pos.copy()
 
@@ -115,7 +115,7 @@ class SinWaveState(RobotControlState):
             2.0 * math.pi * self.frequency * self.elapsed
         )
 
-        ctx.set_motor_target(qpos, ctx.joint_kp, ctx.joint_kd)
+        return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
 ```
 
 重点：
@@ -124,7 +124,9 @@ class SinWaveState(RobotControlState):
 - `state_machine.py` 仍然保持泛型，不依赖 `BxiExample`。
 - `elapsed`、`base_qpos`、`joint`、`amplitude`、`frequency` 是状态私有变量，放在 `self` 上。
 - `get_first_frame()` 给进入过渡使用。
-- `ctx.set_motor_target(qpos, kp, kd)` 是状态输出电机目标的统一方式。
+- `get_motor_frame()` 是推荐的电机目标计算接口，返回 `(qpos, kp, kd)`。
+- 没有特殊安全判断时，可以只实现 `get_motor_frame()`，让 `RobotControlState.on_update()` 自动调用 `ctx.set_motor_target()`。
+- `get_transition_frame()` 给 `dual_running_blend` 这种双状态运行混合过渡使用；默认会复用 `get_motor_frame()`。
 
 ## 3. 导入状态类
 
@@ -458,7 +460,7 @@ def on_update(self, ctx: BxiExample, dt: float) -> None:
 - 在 `on_prepare_enter()` 里预热模型。
 - 在 `on_enter()` 里重置 timestep、私有变量。
 - 在 `get_first_frame()` 里返回模型第一帧目标。
-- 在 `on_update()` 里调用模型推理并 `ctx.set_motor_target()`。
+- 在 `get_motor_frame()` 里调用模型推理并返回 `(qpos, kp, kd)`。
 
 结构：
 
@@ -478,9 +480,9 @@ def get_first_frame(self, ctx: BxiExample) -> Optional[MotorFrame]:
         ctx.my_policy.kds,
     )
 
-def on_update(self, ctx: BxiExample, dt: float) -> None:
+def get_motor_frame(self, ctx: BxiExample, dt: float) -> Optional[MotorFrame]:
     qpos = ctx.my_policy.inference_step(...)
-    ctx.set_motor_target(qpos, ctx.my_policy.kps, ctx.my_policy.kds)
+    return self._motor_frame(qpos, ctx.my_policy.kps, ctx.my_policy.kds)
 ```
 
 如果需要新增模型对象，修改 `bxi_example_demo.py` 的模型加载，并确认 launch 里有对应模型 key。
