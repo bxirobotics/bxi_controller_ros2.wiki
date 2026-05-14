@@ -1,4 +1,4 @@
-# 手把手 2：从零绑定按键并接入状态机
+# 手把手 3：从零绑定按键并接入状态机
 
 本课接上一课的 `SinWaveState`。现在状态类已经能运行，我们把它接到键盘、手柄和状态机事件。
 
@@ -449,4 +449,4 @@ states:
 7. command.sin_wave 没有引用不存在的 control。
 ```
 
-下一课：[手把手 3：从零写一个自定义过渡行为](Hands-On-Custom-Transition)。
+下一课：[手把手 4：从零写一个自定义过渡行为](Hands-On-Custom-Transition)。

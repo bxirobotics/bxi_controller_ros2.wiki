@@ -8,10 +8,11 @@
 
 1. [手把手系列总览](Hands-On-Series)
 2. [手把手 1：从零写一个自定义状态](Hands-On-Custom-State)
-3. [手把手 2：从零绑定按键并接入状态机](Hands-On-Controller-Binding)
-4. [手把手 3：从零写一个自定义过渡行为](Hands-On-Custom-Transition)
-5. [手把手 4：从零写一个 UDP 自定义遥控器驱动](Hands-On-Custom-Input-Driver)
-6. [手把手 5：把示例升级到工程上限](Hands-On-High-Ceiling)
+3. [手把手 2：从零添加模型动作状态](Hands-On-Model-State)
+4. [手把手 3：从零绑定按键并接入状态机](Hands-On-Controller-Binding)
+5. [手把手 4：从零写一个自定义过渡行为](Hands-On-Custom-Transition)
+6. [手把手 5：从零写一个 UDP 自定义遥控器驱动](Hands-On-Custom-Input-Driver)
+7. [手把手 6：把示例升级到工程上限](Hands-On-High-Ceiling)
 
 ## 参考手册
 
@@ -24,10 +25,11 @@
 5. [自定义状态参考](Custom-State)
 6. [自定义过渡行为参考](Custom-Transition)
 7. [自定义遥控器驱动参考](Custom-Input-Driver)
-8. [框架底层运行原理](Framework-Internals)
-9. [高级配置范式](Advanced-Recipes)
-10. [发布保护与公开版同步](Release-Protection)
-11. [调试、验证与常见问题](Debugging)
+8. [模型、动作数据与 launch 工程参考](Model-And-Launch)
+9. [框架底层运行原理](Framework-Internals)
+10. [高级配置范式](Advanced-Recipes)
+11. [发布保护与公开版同步](Release-Protection)
+12. [调试、验证与常见问题](Debugging)
 
 ## 按任务查找
 
@@ -40,12 +42,13 @@
 想写一个新动作状态：
 
 - 从 [手把手 1：从零写一个自定义状态](Hands-On-Custom-State) 开始。
+- 如果这个动作依赖 `.npz` / `.onnx`，继续看 [手把手 2：从零添加模型动作状态](Hands-On-Model-State)。
 - 需要更复杂的进入、退出动作时，看 [自定义过渡行为](Custom-Transition)。
 
 想接入新的遥控器或协议：
 
 - 先看 [遥控器 YAML 配置](Remote-Config)，确认是否只改 YAML 就够。
-- 如果需要读串口、CRSF、SBUS、UDP、自定义 HID，再看 [手把手 4：从零写一个 UDP 自定义遥控器驱动](Hands-On-Custom-Input-Driver)。
+- 如果需要读串口、CRSF、SBUS、UDP、自定义 HID，再看 [手把手 5：从零写一个 UDP 自定义遥控器驱动](Hands-On-Custom-Input-Driver)。
 - 想理解 failsafe、edge、level、publish_on_change 的底层细节，看 [框架底层运行原理](Framework-Internals)。
 
 想把配置写到更高上限：

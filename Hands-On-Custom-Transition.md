@@ -1,4 +1,4 @@
-# 手把手 3：从零写一个自定义过渡行为
+# 手把手 4：从零写一个自定义过渡行为
 
 本课目标：从零写一个新的进入过渡行为：
 
@@ -420,4 +420,4 @@ transition.data 是行为私有参数
 state_machine.py 不应该硬编码 enter_kp_start 这类字段
 ```
 
-下一课：[手把手 4：从零写一个 UDP 自定义遥控器驱动](Hands-On-Custom-Input-Driver)。
+下一课：[手把手 5：从零写一个 UDP 自定义遥控器驱动](Hands-On-Custom-Input-Driver)。

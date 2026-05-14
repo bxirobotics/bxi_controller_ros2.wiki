@@ -2,7 +2,7 @@
 
 本课目标：写一个真正能运行的 `SinWaveState`。它会让一个关节按 `sin()` 摆动。
 
-本课先不绑定遥控器。我们先让状态本身能跑起来，再在下一课接键盘、手柄和状态机事件。
+本课先不绑定遥控器。我们先让状态本身能跑起来；下一课会把这个思路扩展到真实 `.npz` / `.onnx` 模型动作，之后再接键盘、手柄和状态机事件。
 
 ## 0. 你最终会得到什么
 
@@ -549,4 +549,4 @@ class SinWaveState(RobotControlState):
 8. 验证完把 initial_state 改回 zero_torque。
 ```
 
-下一课：[手把手 2：从零绑定按键并接入状态机](Hands-On-Controller-Binding)。
+下一课：[手把手 2：从零添加模型动作状态](Hands-On-Model-State)。

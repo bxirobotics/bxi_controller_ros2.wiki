@@ -39,9 +39,22 @@ SinWaveState
 - 加 action。
 - 加安全退出。
 
-### 第 2 课：绑定按键并接入状态机
+### 第 2 课：从零添加模型动作状态
 
-页面：[手把手 2：从零绑定按键并接入状态机](Hands-On-Controller-Binding)
+页面：[手把手 2：从零添加模型动作状态](Hands-On-Model-State)
+
+你会写工程代码：
+
+- 把 `.npz` / `.onnx` 放进 `data/`。
+- 在 launch 的 `npz_file_dict` / `onnx_file_dict` 增加 key。
+- 在 `BxiExample` 中实例化 policy。
+- 写一个 `WaveMotionState`。
+- 实现模型预热、第一帧、播放结束、暂停 action。
+- 把 `model_keys` 写进发布保护。
+
+### 第 3 课：绑定按键并接入状态机
+
+页面：[手把手 3：从零绑定按键并接入状态机](Hands-On-Controller-Binding)
 
 你会写配置：
 
@@ -53,9 +66,9 @@ SinWaveState
 - 手柄组合键。
 - 派生 `command.*`。
 
-### 第 3 课：从零写一个自定义过渡行为
+### 第 4 课：从零写一个自定义过渡行为
 
-页面：[手把手 3：从零写一个自定义过渡行为](Hands-On-Custom-Transition)
+页面：[手把手 4：从零写一个自定义过渡行为](Hands-On-Custom-Transition)
 
 你会写代码：
 
@@ -67,9 +80,9 @@ SinWaveState
 - 在 YAML 中定义 profile。
 - 用 inline transition 覆盖单次切换。
 
-### 第 4 课：从零写一个 UDP 自定义遥控器驱动
+### 第 5 课：从零写一个 UDP 自定义遥控器驱动
 
-页面：[手把手 4：从零写一个 UDP 自定义遥控器驱动](Hands-On-Custom-Input-Driver)
+页面：[手把手 5：从零写一个 UDP 自定义遥控器驱动](Hands-On-Custom-Input-Driver)
 
 你会写 C++：
 
@@ -82,9 +95,9 @@ SinWaveState
 - 用 `nc -u` 手动发包测试。
 - 正确处理 Ctrl+C、failsafe 和心跳。
 
-### 第 5 课：把示例升级到工程上限
+### 第 6 课：把示例升级到工程上限
 
-页面：[手把手 5：把示例升级到工程上限](Hands-On-High-Ceiling)
+页面：[手把手 6：把示例升级到工程上限](Hands-On-High-Ceiling)
 
 你会把前面的内容组合起来：
 
