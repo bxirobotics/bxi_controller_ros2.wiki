@@ -30,10 +30,8 @@ SinWaveState
 
 你会写代码：
 
-- 新建 `states/` 子包。
-- 写 `SinWaveState`。
-- 在 `robot_states.py` 导入。
-- 在 `setup.py` 注册子包。
+- 直接在 `robot_states.py` 里写 `SinWaveState`。
+- 不新建状态子包，不改 `setup.py`。
 - 先不接遥控器，直接把 `initial_state` 临时改成 `sin_wave` 验证状态代码。
 - 加 `params`。
 - 加 `get_first_frame()`。
@@ -49,7 +47,7 @@ SinWaveState
 - 把 `.npz` / `.onnx` 放进 `data/`。
 - 在 launch 的 `npz_file_dict` / `onnx_file_dict` 增加 key。
 - 在 `BxiExample` 中实例化 policy。
-- 写一个 `WaveMotionState`。
+- 直接在 `robot_states.py` 里写 `WaveMotionState`。
 - 实现模型预热、第一帧、播放结束、暂停 action。
 - 把 `model_keys` 写进发布保护。
 

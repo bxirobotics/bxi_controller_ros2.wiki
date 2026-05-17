@@ -2,115 +2,75 @@
 
 本课目标：写一个真正能运行的 `SinWaveState`。它会让一个关节按 `sin()` 摆动。
 
-本课先不绑定遥控器。我们先让状态本身能跑起来；下一课会把这个思路扩展到真实 `.npz` / `.onnx` 模型动作，之后再接键盘、手柄和状态机事件。
-
-## 0. 你最终会得到什么
-
-新增文件：
+这一课刻意降低门槛：**不新建文件，不改 `setup.py`，不拆 Python 子包**。你只需要改两个文件：
 
 ```text
-src/bxi_example_py_elf3/bxi_example_py_elf3/states/__init__.py
-src/bxi_example_py_elf3/bxi_example_py_elf3/states/sin_wave_state.py
-```
-
-修改文件：
-
-```text
-src/bxi_example_py_elf3/setup.py
 src/bxi_example_py_elf3/bxi_example_py_elf3/robot_states.py
 src/bxi_example_py_elf3/config/elf3_state_machine.yaml
 ```
 
-最终状态类：
+等你已经能稳定添加状态，再考虑把复杂状态拆到单独文件；入门阶段直接写在 `robot_states.py` 里最清楚。
+
+## 0. 你最终会得到什么
+
+新增状态类：
 
 ```text
 SinWaveState
 ```
 
-最终状态名：
+新增状态名：
 
 ```text
 sin_wave
 ```
 
-## 1. 新建 states 子包
+新增 YAML 配置：
 
-新建目录：
-
-```text
-src/bxi_example_py_elf3/bxi_example_py_elf3/states/
+```yaml
+  sin_wave:
+    behavior: SinWaveState
+    params:
+      joint: 22
+      amplitude: 0.4
+      frequency: 1.0
 ```
 
-新建空文件：
-
-```text
-src/bxi_example_py_elf3/bxi_example_py_elf3/states/__init__.py
-```
-
-为什么要拆出来：
-
-- `robot_states.py` 已经有很多状态。
-- 新状态继续堆进去会越来越难读。
-- 每个动作状态独立文件，后续发布保护也更容易演进到“删文件”。
-
-## 2. 修改 setup.py
+## 1. 先理解状态类放在哪里
 
 打开：
 
 ```text
-src/bxi_example_py_elf3/setup.py
+src/bxi_example_py_elf3/bxi_example_py_elf3/robot_states.py
 ```
 
-找到：
+这个文件里已经有很多状态，例如：
 
 ```python
-packages=[package_name,
-          f'{package_name}.inference',
-          f'{package_name}.utils',
-          ],
+class NormalState(RobotControlState):
+    ...
+
+
+class ZeroTorqueState(RobotControlState):
+    ...
 ```
 
-改成：
+本课的新状态就直接加在这个文件里。推荐先放在 `InitialPosState` 后面、`DanceState` 前面，这样简单状态和模型状态分开一些。
+
+你不需要手动写 id，也不需要手动注册类。文件底部的 `build_robot_states()` 会从当前已加载的 `RobotControlState` 子类里找到 `SinWaveState`。
+
+## 2. 添加最小 SinWaveState
+
+在 `robot_states.py` 里找到：
 
 ```python
-packages=[
-    package_name,
-    f'{package_name}.inference',
-    f'{package_name}.utils',
-    f'{package_name}.states',
-],
+class InitialPosState(RobotControlState):
+    ...
 ```
 
-为什么要改：
-
-- Python 源码目录存在，不代表安装包里包含它。
-- `colcon build` 后运行的是安装后的包。
-- 不加 `f'{package_name}.states'`，运行时可能找不到 `bxi_example_py_elf3.states`。
-
-## 3. 写最小 SinWaveState
-
-新建：
-
-```text
-src/bxi_example_py_elf3/bxi_example_py_elf3/states/sin_wave_state.py
-```
-
-先写最小可运行版本：
+在它后面添加：
 
 ```python
-from __future__ import annotations
-
-import math
-from typing import TYPE_CHECKING, Optional
-
-import numpy as np
-
-from bxi_example_py_elf3.robot_state_base import MotorFrame, RobotControlState
-
-if TYPE_CHECKING:
-    from bxi_example_py_elf3.bxi_example_demo import BxiExample
-
-
 class SinWaveState(RobotControlState):
     def __init__(
         self,
@@ -148,41 +108,33 @@ class SinWaveState(RobotControlState):
         return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
 ```
 
-这个状态生命周期：
+这段代码不需要新增 import。`robot_states.py` 顶部已经有本例需要的：
+
+```python
+import math
+from typing import Optional
+
+import numpy as np
+
+from bxi_example_py_elf3.robot_state_base import MotorFrame, RobotControlState
+```
+
+这个状态的运行逻辑是：
 
 ```text
 进入状态 on_enter
-  -> 重置 elapsed
-  -> 保存基础姿态
+  -> elapsed 清零
+  -> 记录一份基础姿态 base_qpos
 
 每个控制周期 get_motor_frame
   -> elapsed += dt
-  -> 计算 sin
-  -> 输出电机目标
+  -> 在基础姿态上叠加 sin 摆动
+  -> 返回 (qpos, kp, kd)
 ```
 
-## 4. 导入状态类
+注意：`get_motor_frame()` 只负责算这一帧电机目标，不要在里面直接发布消息。
 
-打开：
-
-```text
-src/bxi_example_py_elf3/bxi_example_py_elf3/robot_states.py
-```
-
-在 import 区域加入：
-
-```python
-from bxi_example_py_elf3.states.sin_wave_state import SinWaveState
-```
-
-原因：
-
-- `build_robot_states()` 是从已导入的 `RobotControlState` 子类中收集状态类。
-- 只创建文件但不导入，YAML 写 `behavior: SinWaveState` 也找不到类。
-
-## 5. 先不接遥控器，直接把它设成初始状态
-
-这是最适合新手的验证方式：先证明状态代码能跑，再接遥控器。
+## 3. 在 YAML 里声明状态
 
 打开：
 
@@ -190,19 +142,13 @@ from bxi_example_py_elf3.states.sin_wave_state import SinWaveState
 src/bxi_example_py_elf3/config/elf3_state_machine.yaml
 ```
 
-临时把：
+找到：
 
 ```yaml
-initial_state: zero_torque
+states:
 ```
 
-改成：
-
-```yaml
-initial_state: sin_wave
-```
-
-再在 `states:` 下面添加：
+在 `states:` 下面添加：
 
 ```yaml
   sin_wave:
@@ -219,15 +165,41 @@ initial_state: sin_wave
           transition: soft_switch
 ```
 
-现在启动后会直接进 `sin_wave`。
+字段含义：
 
-验证完记得把 `initial_state` 改回：
+- `sin_wave`：状态机里的状态名，遥控器和其他状态切换时使用这个名字。
+- `behavior: SinWaveState`：使用刚刚写的 Python 类。
+- `params`：传给 `SinWaveState.__init__()` 的参数。
+- `transitions.on_event.zero_torque`：收到 `zero_torque` 事件时切到 `zero_torque` 状态。
+- `transitions.on_event.normal`：收到 `normal` 事件时切回 `normal`，并使用 `soft_switch` 过渡。
+
+`name` 和 `state_id` 不写进 `params`，框架会自动传进去。
+
+## 4. 第一次验证：临时设为初始状态
+
+第一次写状态时，先不要急着接遥控器。最简单的验证方式是临时把它设成初始状态。
+
+在 `elf3_state_machine.yaml` 顶部找到：
 
 ```yaml
 initial_state: zero_torque
 ```
 
-## 6. 编译并启动
+临时改成：
+
+```yaml
+initial_state: sin_wave
+```
+
+这样启动后会直接进入 `sin_wave`。
+
+验证完成后，记得改回：
+
+```yaml
+initial_state: zero_torque
+```
+
+## 5. 编译并在仿真里启动
 
 编译：
 
@@ -241,19 +213,19 @@ colcon build --symlink-install --packages-select bxi_example_py_elf3
 source install/setup.bash
 ```
 
-启动 example：
+启动仿真 demo：
 
 ```bash
-ros2 launch bxi_example_py_elf3 example_demo_hw.launch.py
+ros2 launch bxi_example_py_elf3 example_demo.launch.py
 ```
 
-看状态机信息：
+查看状态机信息：
 
 ```bash
 ros2 topic echo /simulation/state_machine_info
 ```
 
-你应该看到：
+你应该能看到当前状态类似：
 
 ```json
 {
@@ -263,21 +235,18 @@ ros2 topic echo /simulation/state_machine_info
 }
 ```
 
-如果状态没切进去，先不要继续加按键。先解决状态注册问题。
+如果状态没进去，先不要继续加功能。优先检查：
 
-## 7. 加 YAML 参数
-
-现在我们让读者明白：状态代码写一次，动作细节从 YAML 调。
-
-`SinWaveState.__init__()` 已经有：
-
-```python
-joint: int = 22
-amplitude: float = 0.4
-frequency: float = 1.0
+```text
+1. Python 类名是不是 SinWaveState。
+2. YAML 里的 behavior 是不是 SinWaveState。
+3. YAML 缩进是不是还在 states: 下面。
+4. 是否重新 colcon build 并 source install/setup.bash。
 ```
 
-所以 YAML 可以改：
+## 6. 用 YAML 调动作参数
+
+现在你已经有一个可运行状态了。接下来先不要改代码，只改 YAML：
 
 ```yaml
   sin_wave:
@@ -288,17 +257,18 @@ frequency: float = 1.0
       frequency: 1.5
 ```
 
-规则：
+这说明一件事：状态代码只定义能力，具体动作参数交给配置。
 
-- `name` 和 `state_id` 不写进 `params`，框架自动传。
-- `params` 的 key 必须和 `__init__()` 参数名一致。
-- 私有运行时变量不要放 YAML，例如 `elapsed` 应该只在状态内部维护。
+参数规则：
 
-## 8. 添加自动返回
+- `params.joint` 对应 `__init__(..., joint=...)`。
+- `params.amplitude` 对应 `__init__(..., amplitude=...)`。
+- `params.frequency` 对应 `__init__(..., frequency=...)`。
+- 状态运行时私有变量不要写进 YAML，例如 `elapsed` 和 `base_qpos` 应该留在状态对象内部。
 
-现在给状态加生命周期：运行 3 秒自动回 `normal`。
+## 7. 添加固定时间自动返回
 
-不用改 Python，直接在 YAML 写：
+如果只是固定时间后切走，不需要改 Python。直接在 YAML 里加 `after`：
 
 ```yaml
   sin_wave:
@@ -322,17 +292,25 @@ frequency: float = 1.0
 含义：
 
 ```text
-进入 sin_wave 后计时
-  -> 3 秒后自动切 normal
+进入 sin_wave
+  -> 运行 3 秒
+  -> 自动切到 normal
 ```
 
-这一步教会读者：能放配置的状态图关系，不要硬编码进状态类。
+固定时间的状态图关系，优先写 YAML，不要硬编码在状态类里。
 
-## 9. 添加代码内主动退出
+## 8. 添加代码内主动退出
 
-有些结束条件必须写代码，例如播放帧结束、安全检查、模型输出触发。
+有些退出条件不能只靠 YAML，例如：
 
-我们给 `SinWaveState` 加一个可选 `duration` 参数：
+- 动作文件播放结束。
+- 模型输出满足条件。
+- 传感器触发。
+- 姿态不安全。
+
+这种情况才需要在状态类里写 `on_update()`。
+
+先给 `SinWaveState.__init__()` 加一个 `duration` 参数：
 
 ```python
 def __init__(
@@ -353,18 +331,23 @@ def __init__(
     self.base_qpos: Optional[np.ndarray] = None
 ```
 
-在 `on_update()` 末尾加：
+再添加 `on_update()`：
 
 ```python
-if self.duration > 0.0 and self.elapsed >= self.duration:
-    ctx.request_state(
-        "normal",
-        trigger="sin_wave_finished",
-        transition="soft_switch",
-    )
+def on_update(self, ctx: BxiExample, dt: float) -> None:
+    frame = self.get_motor_frame(ctx, dt)
+    if frame is not None:
+        ctx.set_motor_target(*frame)
+
+    if self.duration > 0.0 and self.elapsed >= self.duration:
+        ctx.request_state(
+            "normal",
+            trigger="sin_wave_finished",
+            transition="soft_switch",
+        )
 ```
 
-YAML：
+YAML 里就可以写：
 
 ```yaml
 params:
@@ -374,34 +357,32 @@ params:
   duration: 3.0
 ```
 
-什么时候用代码退出：
-
-- 动作文件播放完。
-- 模型输出满足条件。
-- 姿态不安全。
-- 传感器触发。
-
 什么时候用 YAML `after`：
 
 - 固定时间自动退出。
+- 不依赖传感器、不依赖模型内部状态。
 
-## 10. 添加暂停 action
+什么时候用代码主动退出：
+
+- 退出条件来自 Python 内部变量、模型、传感器或安全判断。
+
+## 9. 添加暂停 action
 
 现在给状态加一个不切状态的动作：暂停/继续摆动。
 
-修改 `__init__()`：
+在 `__init__()` 里加：
 
 ```python
 self.playing = True
 ```
 
-修改 `on_enter()`：
+在 `on_enter()` 里加：
 
 ```python
 self.playing = True
 ```
 
-修改 `on_update()`：
+修改 `get_motor_frame()` 里的时间更新：
 
 ```python
 if self.playing:
@@ -419,7 +400,7 @@ def on_action(self, ctx: BxiExample, action_name: str) -> bool:
     return True
 ```
 
-YAML：
+YAML 里可以把某个事件绑定成 action：
 
 ```yaml
   sin_wave:
@@ -430,51 +411,46 @@ YAML：
           action: toggle_sin_pause
 ```
 
-这一步教会读者：
+这里的关键区别是：
 
-- 切状态用 `to`。
-- 不切状态但改变状态内部变量，用 `action`。
+- `to`：切到另一个状态。
+- `action`：不切状态，只让当前状态执行一段内部逻辑。
 
-## 11. 添加安全退出
+## 10. 添加安全退出
 
-危险动作都应该有状态内部安全判断。
-
-在 `on_update()` 开头加：
+会动的状态都建议加安全判断。把 `on_update()` 改成：
 
 ```python
-if ctx.is_orientation_unsafe(ctx.current_quat_xyzw):
-    ctx.request_state("zero_torque", trigger="safety")
-    return
+def on_update(self, ctx: BxiExample, dt: float) -> None:
+    if ctx.is_orientation_unsafe(ctx.current_quat_xyzw):
+        ctx.request_state("zero_torque", trigger="safety")
+        return
+
+    frame = self.get_motor_frame(ctx, dt)
+    if frame is not None:
+        ctx.set_motor_target(*frame)
+
+    if self.duration > 0.0 and self.elapsed >= self.duration:
+        ctx.request_state(
+            "normal",
+            trigger="sin_wave_finished",
+            transition="soft_switch",
+        )
 ```
 
-完整顺序建议：
+推荐顺序：
 
 ```text
 安全检查
-  -> 更新时间
-  -> 计算目标
-  -> 输出电机目标
-  -> 检查是否结束
+  -> 计算并输出电机目标
+  -> 判断是否结束
 ```
 
-## 12. 最终版 SinWaveState
+## 11. 最终版 SinWaveState
 
-最终代码可以整理成：
+最终可以整理成下面这样，仍然直接放在 `robot_states.py` 里：
 
 ```python
-from __future__ import annotations
-
-import math
-from typing import TYPE_CHECKING, Optional
-
-import numpy as np
-
-from bxi_example_py_elf3.robot_state_base import MotorFrame, RobotControlState
-
-if TYPE_CHECKING:
-    from bxi_example_py_elf3.bxi_example_demo import BxiExample
-
-
 class SinWaveState(RobotControlState):
     def __init__(
         self,
@@ -541,17 +517,45 @@ class SinWaveState(RobotControlState):
         return True
 ```
 
+## 12. 最终 YAML 示例
+
+```yaml
+  sin_wave:
+    behavior: SinWaveState
+    params:
+      joint: 22
+      amplitude: 0.4
+      frequency: 1.0
+      duration: 3.0
+    transitions:
+      on_event:
+        zero_torque: zero_torque
+        normal:
+          to: normal
+          transition: soft_switch
+        toggle_dance_pause:
+          action: toggle_sin_pause
+      after:
+        - seconds: 3.0
+          to: normal
+          transition: soft_switch
+```
+
+注意：这里同时写了 `duration` 和 `after` 只是为了展示两种写法。实际项目里二选一即可：
+
+- 想纯配置控制固定时间退出，用 `after`。
+- 想在代码里根据内部条件退出，用 `duration + on_update()`。
+
 ## 13. 本课检查清单
 
 ```text
-1. states/__init__.py 存在。
-2. states/sin_wave_state.py 存在。
-3. setup.py packages 包含 bxi_example_py_elf3.states。
-4. robot_states.py 导入 SinWaveState。
-5. elf3_state_machine.yaml 里 states.sin_wave.behavior 是 SinWaveState。
-6. 初始状态临时设为 sin_wave 能运行。
-7. /simulation/state_machine_info 能看到 current.name = sin_wave。
-8. 验证完把 initial_state 改回 zero_torque。
+1. SinWaveState 直接写在 robot_states.py 里。
+2. 没有新建 states/ 文件夹。
+3. 没有修改 setup.py。
+4. elf3_state_machine.yaml 里 states.sin_wave.behavior 是 SinWaveState。
+5. initial_state 临时设成 sin_wave 后，仿真能进入该状态。
+6. /simulation/state_machine_info 能看到 current.name = sin_wave。
+7. 验证完成后，把 initial_state 改回 zero_torque。
 ```
 
 下一课：[手把手 2：从零添加模型动作状态](Hands-On-Model-State)。

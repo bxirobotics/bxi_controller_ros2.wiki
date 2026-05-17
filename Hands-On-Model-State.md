@@ -16,14 +16,15 @@ WaveMotionState
 
 它代表一个由 `.npz` 动作数据和 `.onnx` 策略模型驱动的动作状态。
 
+这一课仍然保持低门槛：**状态类继续直接写在 `robot_states.py` 里**。不新建 `states/` 子包，不新建 `wave_motion_state.py`，不改 `setup.py`。
+
 ## 0. 最终会改哪些文件
 
-新增或放入文件：
+新增或放入模型文件：
 
 ```text
 src/bxi_example_py_elf3/data/wave_motion.npz
 src/bxi_example_py_elf3/data/wave_motion.onnx
-src/bxi_example_py_elf3/bxi_example_py_elf3/states/wave_motion_state.py
 ```
 
 修改文件：
@@ -34,10 +35,14 @@ src/bxi_example_py_elf3/launch/example_demo_hw.launch.py
 src/bxi_example_py_elf3/bxi_example_py_elf3/bxi_example_demo.py
 src/bxi_example_py_elf3/bxi_example_py_elf3/robot_states.py
 src/bxi_example_py_elf3/config/elf3_state_machine.yaml
-src/bxi_example_py_elf3/config/release_protection.yaml
+src/remote_controller/config/xbox_default.yaml
 ```
 
-如果你还没创建 `states/` 子包，先完成 [手把手 1：从零写一个自定义状态](Hands-On-Custom-State) 的前两步。
+如果这个动作属于内部高危动作，还会修改：
+
+```text
+src/bxi_example_py_elf3/config/release_protection.yaml
+```
 
 ## 1. 放入模型和动作数据
 
@@ -48,14 +53,7 @@ src/bxi_example_py_elf3/data/wave_motion.npz
 src/bxi_example_py_elf3/data/wave_motion.onnx
 ```
 
-`setup.py` 里已经有：
-
-```python
-def get_data_files():
-    # 遍历 data/ 并安装到 share/bxi_example_py_elf3/data
-```
-
-所以放进 `data/` 后，`colcon build` 会自动安装到 package share 目录。
+`data/` 目录里的文件会被当前 package 安装逻辑自动安装到 `share/bxi_example_py_elf3/data`，所以这里不需要改 `setup.py`。
 
 ## 2. 在 launch 中声明模型 key
 
@@ -111,7 +109,7 @@ launch 会把相对路径转成 package share 下的绝对路径，然后通过 
 src/bxi_example_py_elf3/bxi_example_py_elf3/bxi_example_demo.py
 ```
 
-找到模型加载区域：
+找到模型加载区域，例如：
 
 ```python
 self.dance = DanceMotionPolicy(self.npz_file_dict["dance"], self.onnx_file_dict["dance"])
@@ -146,28 +144,19 @@ self.wave_motion = DanceMotionPolicy(
 
 状态类里只要按该 policy 的实际字段取 `kp/kd` 即可。
 
-## 4. 写 WaveMotionState
+## 4. 在 robot_states.py 里添加 WaveMotionState
 
-新建：
+打开：
 
 ```text
-src/bxi_example_py_elf3/bxi_example_py_elf3/states/wave_motion_state.py
+src/bxi_example_py_elf3/bxi_example_py_elf3/robot_states.py
 ```
 
-内容：
+推荐把 `WaveMotionState` 放在 `DanceState` 附近，因为它们都是模型动作状态。
+
+直接添加：
 
 ```python
-from __future__ import annotations
-
-from typing import TYPE_CHECKING, Any, Optional
-
-from bxi_example_py_elf3.robot_state_base import MotorFrame, RobotControlState
-from bxi_example_py_elf3.state_machine import StateBehavior, TransitionProfile
-
-if TYPE_CHECKING:
-    from bxi_example_py_elf3.bxi_example_demo import BxiExample
-
-
 class WaveMotionState(RobotControlState):
     def __init__(
         self,
@@ -259,31 +248,19 @@ class WaveMotionState(RobotControlState):
         return True
 ```
 
+这段代码使用的 `Any`、`Optional`、`MotorFrame`、`RobotControlState`、`StateBehavior`、`TransitionProfile` 在当前 `robot_states.py` 顶部已经有，不需要额外新建文件或导入子包。
+
 这个状态类展示了真实动作状态常见结构：
 
 - `policy_attr` 指向 `ctx.wave_motion`。
 - `on_prepare_enter()` 预热模型。
 - `on_enter()` 重置 timestep。
 - `get_first_frame()` 给过渡态使用。
-- `on_update()` 推理并输出电机目标。
-- 播放结束后请求回 `normal`。
+- `get_motor_frame()` 只负责计算电机帧。
+- `on_update()` 做安全检查、播放结束检查和输出。
 - `on_action()` 支持暂停。
 
-## 5. 导入 WaveMotionState
-
-打开：
-
-```text
-src/bxi_example_py_elf3/bxi_example_py_elf3/robot_states.py
-```
-
-添加：
-
-```python
-from bxi_example_py_elf3.states.wave_motion_state import WaveMotionState
-```
-
-## 6. 在状态机中注册状态
+## 5. 在状态机中注册状态
 
 打开：
 
@@ -330,7 +307,13 @@ states:
           action: toggle_motion_pause
 ```
 
-## 7. 绑定遥控器入口
+注意：
+
+- `behavior: WaveMotionState` 必须和 Python 类名一致。
+- `params.policy_attr: wave_motion` 表示状态会访问 `ctx.wave_motion`。
+- `ctx.wave_motion` 来自上一节在 `BxiExample` 里添加的 `self.wave_motion = ...`。
+
+## 6. 绑定遥控器入口
 
 打开：
 
@@ -363,9 +346,16 @@ outputs:
       when: [keyboard.wave_motion]
 ```
 
-现在按键盘 `v` 会触发 `wave_motion` event。
+现在按键盘 `v` 会触发：
 
-## 8. 编译并验证
+```text
+keyboard.wave_motion
+  -> btn_10=6
+  -> remote_events.wave_motion
+  -> normal 切到 wave_motion
+```
+
+## 7. 编译并验证
 
 编译：
 
@@ -388,7 +378,7 @@ ros2 launch remote_controller remote_controller_keyboard.launch.py
 启动 example：
 
 ```bash
-ros2 launch bxi_example_py_elf3 example_demo_hw.launch.py
+ros2 launch bxi_example_py_elf3 example_demo.launch.py
 ```
 
 观察：
@@ -408,7 +398,15 @@ ros2 topic echo /simulation/state_machine_info
 }
 ```
 
-## 9. 加入发布保护
+如果你在真实硬件上验证，把 launch 换成：
+
+```bash
+ros2 launch bxi_example_py_elf3 example_demo_hw.launch.py
+```
+
+硬件验证前必须先在仿真里确认动作安全。
+
+## 8. 加入发布保护
 
 如果这个动作是内部动作，打开：
 
@@ -435,7 +433,17 @@ protected_states:
 - launch 中的 `onnx_file_dict["wave_motion"]`。
 - `bxi_example_demo.py` 中的 `self.wave_motion = ...` 初始化代码块。
 
-## 10. 常见问题
+如果多个受保护状态共用一个基类或辅助类，可以把 `behavior` 写成数组：
+
+```yaml
+behavior:
+  - SomeSharedBaseState
+  - WaveMotionState
+```
+
+但入门阶段一般只写当前状态类即可。
+
+## 9. 常见问题
 
 启动时报 `KeyError: 'wave_motion'`：
 
@@ -445,8 +453,9 @@ protected_states:
 
 状态找不到 `WaveMotionState`：
 
-- `robot_states.py` 没导入。
-- `states` 子包没加入 `setup.py`。
+- `WaveMotionState` 没写进 `robot_states.py`。
+- YAML 里的 `behavior` 拼错了。
+- 修改后没重新 `colcon build` 和 `source install/setup.bash`。
 
 进入状态后第一帧不对：
 
@@ -459,19 +468,20 @@ protected_states:
 - 检查 `policy.timestep` 是否递增。
 - 检查 `self.playing` 是否被 action 暂停。
 
-## 11. 本课检查清单
+## 10. 本课检查清单
 
 ```text
 1. data/wave_motion.npz 和 data/wave_motion.onnx 存在。
 2. example_demo.launch.py 和 example_demo_hw.launch.py 都添加 model key。
 3. BxiExample 加载 self.wave_motion。
-4. WaveMotionState 文件存在。
-5. robot_states.py 导入 WaveMotionState。
-6. elf3_state_machine.yaml 有 remote_events.wave_motion。
-7. normal 能切到 wave_motion。
-8. xbob_default.yaml 或自定义遥控器配置能输出 btn_10=6。
-9. /simulation/state_machine_info 能看到 wave_motion。
-10. 如果是内部动作，release_protection.yaml 写了 model_keys 和 files。
+4. WaveMotionState 直接写在 robot_states.py 里。
+5. 没有新建 states/ 文件夹。
+6. 没有修改 setup.py。
+7. elf3_state_machine.yaml 有 remote_events.wave_motion。
+8. normal 能切到 wave_motion。
+9. xbox_default.yaml 或自定义遥控器配置能输出 btn_10=6。
+10. /simulation/state_machine_info 能看到 wave_motion。
+11. 如果是内部动作，release_protection.yaml 写了 model_keys 和 files。
 ```
 
 下一课：[手把手 3：从零绑定按键并接入状态机](Hands-On-Controller-Binding)。
