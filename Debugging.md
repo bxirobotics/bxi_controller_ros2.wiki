@@ -95,8 +95,7 @@ Mermaid 文件可以贴到支持 Mermaid 的 Markdown 查看器。
 检查：
 
 - 类是否继承 `RobotControlState`。
-- 类所在文件是否被 `robot_states.py` 导入。
-- 如果新建了子包，`setup.py` 的 `packages` 是否加入该子包。
+- 类是否直接写在 `robot_states.py` 里，或者已被 `robot_states.py` 导入。
 - YAML 里的 `behavior` 是否和类名完全一致。
 
 ## 7. 状态切换了但动作没执行
@@ -132,7 +131,9 @@ Mermaid 文件可以贴到支持 Mermaid 的 Markdown 查看器。
 
 排查：
 
-- `BxiExample` 是否保持上一次收到的速度。
+- `BxiExample` 是否保持上一次收到的原始速度到 `raw_cmd_vel` / `current_raw_cmd_vel`。
+- 当前状态是否调用了 `self.get_cmd_vel(ctx)`；基类会把处理后的速度写入 `current_cmd_vel`。
+- 当前状态是否配置了 `speed_profile`；没有 profile 时默认返回零速度。
 - driver 是否错误触发了 failsafe。
 - `timeout_ms` 是否过小。
 - driver 在设备连接但值不变时是否调用了 `touch_runtime_sources_with_prefix()`。

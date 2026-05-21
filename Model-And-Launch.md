@@ -199,6 +199,18 @@ def on_prepare_enter(self, ctx, from_state, transition):
 - 填充模型历史观测。
 - 让 `get_first_frame()` 能拿到更合理的 `target_dof_pos`。
 
+如果模型预热也需要速度命令，使用状态自己的 `get_cmd_vel(ctx)`：
+
+```python
+ctx.preheat_model(
+    policy,
+    with_cmd_vel=True,
+    cmd_vel=self.get_cmd_vel(ctx),
+)
+```
+
+这样会使用当前状态 YAML 中配置的 `speed_profile`。没有 `speed_profile` 时得到零速度，避免未声明速度能力的状态被遥控速度影响。
+
 ## 8. 第一帧
 
 模型状态应该实现：
@@ -254,6 +266,7 @@ protected_states:
 状态进入时第一帧为空：
 
 - 没调用 `ctx.preheat_model(policy)`。
+- 模型预热需要速度输入，但没传 `cmd_vel=self.get_cmd_vel(ctx)`。
 - policy 没有 `target_dof_pos` 或 `default_dof_pos`。
 
 发布版还残留模型：

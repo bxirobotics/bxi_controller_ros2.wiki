@@ -260,6 +260,88 @@ class WaveMotionState(RobotControlState):
 - `on_update()` 做安全检查、播放结束检查和输出。
 - `on_action()` 支持暂停。
 
+### 如果模型需要速度输入
+
+有些模型的推理接口需要 `cmd_vel`。这种状态不要直接读 `ctx.raw_cmd_vel`，而是在状态里调用 `self.get_cmd_vel(ctx)`：
+
+```python
+def on_prepare_enter(
+    self,
+    ctx: BxiExample,
+    from_state: StateBehavior[BxiExample],
+    transition: TransitionProfile,
+) -> None:
+    super().on_prepare_enter(ctx, from_state, transition)
+    policy = self._policy(ctx)
+    policy.timestep = policy.start_frame
+    ctx.preheat_model(
+        policy,
+        with_cmd_vel=True,
+        cmd_vel=self.get_cmd_vel(ctx),
+    )
+
+def get_motor_frame(self, ctx: BxiExample, dt: float) -> Optional[MotorFrame]:
+    policy = self._policy(ctx)
+    cmd_vel = self.get_cmd_vel(ctx)
+    qpos = policy.inference_step(
+        ctx.current_q,
+        ctx.current_dq,
+        ctx.current_quat_wxyz,
+        ctx.current_omega,
+        cmd_vel,
+    )
+    return self._motor_frame(qpos, policy.kps, policy.kds)
+```
+
+并在状态 YAML 里声明：
+
+```yaml
+  wave_motion:
+    behavior: WaveMotionState
+    speed_profile: normal
+```
+
+没有 `speed_profile` 时，`get_cmd_vel(ctx)` 会返回零速度。
+
+如果这个模型还需要状态私有的速度滤波，不要重写 `get_cmd_vel()`，而是重写：
+
+```python
+def process_cmd_vel(
+    self,
+    ctx: BxiExample,
+    cmd_vel: np.ndarray,
+) -> Optional[np.ndarray]:
+    cmd_vel[1] = 0.0
+    return cmd_vel
+```
+
+`get_cmd_vel()` 会自动把返回值写入 `ctx.current_cmd_vel`。
+
+### 如果模型状态需要额外订阅
+
+例如模型状态要订阅一个外部播放速度、目标点或动作选择话题，实现 `on_bind(ctx)`：
+
+```python
+def on_bind(self, ctx: BxiExample) -> None:
+    self.selector_sub = ctx.create_subscription(
+        String,
+        "wave_motion_selector",
+        self._selector_callback,
+        10,
+    )
+
+def _selector_callback(self, msg: String) -> None:
+    self.selected_clip = msg.data
+```
+
+`on_bind(ctx)` 只执行一次，适合创建 ROS 订阅、client 或 timer。`__init__()` 里只放 `policy_attr`、`playing` 这类普通私有变量。
+
+如果使用上面的 `String` 示例，记得在 `robot_states.py` 顶部加：
+
+```python
+from std_msgs.msg import String
+```
+
 ## 5. 在状态机中注册状态
 
 打开：

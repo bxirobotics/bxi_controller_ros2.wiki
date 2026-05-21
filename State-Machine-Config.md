@@ -13,7 +13,7 @@ src/bxi_example_py_elf3/config/elf3_state_machine.yaml
 - 有哪些状态。
 - 状态之间如何切换。
 - 切换时使用什么过渡行为。
-- 当前状态下速度输入如何缩放。
+- 状态如何选择速度输入缩放 profile。
 - 是否导出状态图。
 
 ## 1. 顶层结构
@@ -194,7 +194,19 @@ fallback 可选：
 
 ## 6. speed_profiles
 
-`speed_profiles` 控制当前状态如何使用遥控器速度输入。
+`speed_profiles` 定义速度输入的缩放和限幅。它不会自动作用到所有状态，而是由状态类通过 `self.get_cmd_vel(ctx)` 主动读取。
+
+运行时流程：
+
+```text
+MotionCommands.vel_des.x / vel_des.y / yawdot_des
+  -> BxiExample.raw_cmd_vel
+  -> timer 内快照为 ctx.current_raw_cmd_vel
+  -> 当前状态 self.get_cmd_vel(ctx)
+  -> 按 states.*.speed_profile 缩放和限幅
+  -> 调用状态的 process_cmd_vel(ctx, cmd_vel)
+  -> 写入 ctx.current_cmd_vel，供模型和状态信息使用
+```
 
 ```yaml
 speed_profiles:
@@ -213,6 +225,10 @@ speed_profiles:
 - `yaw_scale`：转向速度缩放。
 - `vx_min`：前后速度下限。
 - `vx_max`：前后速度上限。
+- `vy_min`：左右速度下限。
+- `vy_max`：左右速度上限。
+- `yaw_min`：转向速度下限。
+- `yaw_max`：转向速度上限。
 
 状态引用：
 
@@ -225,8 +241,25 @@ states:
 
 注意：
 
-- 状态没有 `speed_profile` 时，不应用速度 profile。
-- 状态引用不存在的 profile 时会输出 warning，并且不应用速度缩放。
+- 状态没有 `speed_profile` 时，`get_cmd_vel(ctx)` 返回零速度。这样没有显式声明速度能力的状态不会被遥控速度影响。
+- 状态引用不存在的 profile 时会输出一次 warning，并返回零速度。
+- 状态不调用 `get_cmd_vel(ctx)` 时，`speed_profile` 不会产生任何效果。
+- 需要特殊滤波、锁某个方向或平滑速度时，在状态类里重写 `process_cmd_vel(ctx, cmd_vel)`。基类会把返回值统一写入 `ctx.current_cmd_vel`。
+
+示例：
+
+```python
+def get_motor_frame(self, ctx: BxiExample, dt: float) -> Optional[MotorFrame]:
+    cmd_vel = self.get_cmd_vel(ctx)
+    qpos, _ = ctx.normal.inference_step(
+        ctx.current_q,
+        ctx.current_dq,
+        ctx.current_quat_wxyz,
+        ctx.current_omega,
+        cmd_vel,
+    )
+    return self._motor_frame(qpos, ctx.normal.kps, ctx.normal.kds)
+```
 
 ## 7. states
 
@@ -261,7 +294,7 @@ states:
 - `behavior`：Python 状态类名。
 - `id`：可选状态 id。通常不写，由框架自动分配。
 - `params`：传给状态类构造函数的参数。
-- `speed_profile`：引用速度 profile。
+- `speed_profile`：引用速度 profile；状态调用 `self.get_cmd_vel(ctx)` 时生效。
 - `transitions.on_event`：事件触发的转移或 action。
 - `transitions.after`：进入状态一段时间后的自动转移或 action。
 

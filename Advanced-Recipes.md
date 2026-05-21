@@ -106,6 +106,31 @@ outputs:
 
 `max_abs` 表示哪个输入更大用哪个，适合手柄和键盘共存。
 
+状态机侧还需要给会使用速度的状态声明 `speed_profile`：
+
+```yaml
+speed_profiles:
+  normal:
+    vx_scale: 1.0
+    vy_scale: 0.5
+    yaw_scale: 1.0
+
+states:
+  normal:
+    behavior: NormalState
+    speed_profile: normal
+```
+
+状态代码中通过 `self.get_cmd_vel(ctx)` 读取处理后的速度：
+
+```python
+cmd_vel = self.get_cmd_vel(ctx)
+```
+
+状态需要额外滤波或屏蔽某个方向时，重写 `process_cmd_vel(ctx, cmd_vel)`；`ctx.current_cmd_vel` 的写入由基类完成。
+
+没有 `speed_profile` 的状态会得到零速度，因此静态动作、起身动作、高危动作默认不会被摇杆速度影响。
+
 ## 5. 自动驾驶和遥控器抢占
 
 假设另一个 driver 或节点写入 `auto.vx`。

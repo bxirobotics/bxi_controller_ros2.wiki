@@ -22,64 +22,21 @@ SinWaveState
 src/bxi_example_py_elf3/bxi_example_py_elf3/robot_states.py
 ```
 
-状态越来越多后，不建议继续把所有类堆进这个文件。推荐新建子目录：
+入门和普通扩展推荐直接把新状态类写在 `robot_states.py` 里。这样不用新建 Python 子包，也不用改 `setup.py`，门槛最低。
 
-```text
-src/bxi_example_py_elf3/bxi_example_py_elf3/states/
-```
-
-示例文件：
-
-```text
-src/bxi_example_py_elf3/bxi_example_py_elf3/states/sin_wave_state.py
-src/bxi_example_py_elf3/bxi_example_py_elf3/states/__init__.py
-```
-
-`__init__.py` 可以是空文件。
-
-还要修改：
-
-```text
-src/bxi_example_py_elf3/setup.py
-```
-
-把子包加入 `packages`：
-
-```python
-packages=[
-    package_name,
-    f'{package_name}.inference',
-    f'{package_name}.utils',
-    f'{package_name}.states',
-],
-```
-
-否则源码目录里存在文件，但安装后的 Python 包不一定包含 `states`。
+状态很多以后可以再拆文件，但拆文件时必须确保 `robot_states.py` 导入了对应类，否则 YAML 里的 `behavior` 会找不到。
 
 ## 2. 写最小状态类
 
-新建：
+打开：
 
 ```text
-src/bxi_example_py_elf3/bxi_example_py_elf3/states/sin_wave_state.py
+src/bxi_example_py_elf3/bxi_example_py_elf3/robot_states.py
 ```
 
-内容：
+把下面这个类加到已有状态类附近：
 
 ```python
-from __future__ import annotations
-
-import math
-from typing import TYPE_CHECKING, Optional
-
-import numpy as np
-
-from bxi_example_py_elf3.robot_state_base import MotorFrame, RobotControlState
-
-if TYPE_CHECKING:
-    from bxi_example_py_elf3.bxi_example_demo import BxiExample
-
-
 class SinWaveState(RobotControlState):
     def __init__(
         self,
@@ -118,6 +75,15 @@ class SinWaveState(RobotControlState):
         return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
 ```
 
+如果当前 `robot_states.py` 顶部缺少这些名字，再补对应 import：
+
+```python
+import math
+from typing import Optional
+
+import numpy as np
+```
+
 重点：
 
 - `ctx: BxiExample` 明确写出来，方便代码提示和类型检查。
@@ -128,21 +94,37 @@ class SinWaveState(RobotControlState):
 - 没有特殊安全判断时，可以只实现 `get_motor_frame()`，让 `RobotControlState.on_update()` 自动调用 `ctx.set_motor_target()`。
 - `get_transition_frame()` 给 `dual_running_blend` 这种双状态运行混合过渡使用；默认会复用 `get_motor_frame()`。
 
-## 3. 导入状态类
+## 3. 自动发现和 on_bind
 
-打开：
+`build_robot_states()` 会从当前已加载的 `RobotControlState` 子类里找行为类。直接写在 `robot_states.py` 里时，不需要手动注册，也不需要手动写 id。
 
-```text
-src/bxi_example_py_elf3/bxi_example_py_elf3/robot_states.py
-```
-
-在 import 区域加：
+如果状态需要创建自己的 ROS 订阅、client 或 timer，实现：
 
 ```python
-from bxi_example_py_elf3.states.sin_wave_state import SinWaveState
+def on_bind(self, ctx: BxiExample) -> None:
+    self.my_sub = ctx.create_subscription(
+        Float32,
+        "some_topic",
+        self._my_callback,
+        10,
+    )
+
+def _my_callback(self, msg: Float32) -> None:
+    self.latest_value = float(msg.data)
 ```
 
-`build_robot_states()` 会从已导入的 `RobotControlState` 子类里找行为类。只写文件但不导入，YAML 里的 `behavior: SinWaveState` 会找不到。
+`on_bind(ctx)` 只会在状态对象创建后调用一次，并且早于状态机进入初始状态。建议：
+
+- `__init__()` 只保存 YAML 参数和状态私有变量。
+- `on_bind(ctx)` 创建 ROS 资源。
+- callback 里只缓存数据，真正控制逻辑仍放在 `on_update()` 或 `get_motor_frame()`。
+- 如果 callback 和控制周期共享可变数据，自己加锁或只做原子替换。
+
+上面的例子需要在 `robot_states.py` 顶部添加：
+
+```python
+from std_msgs.msg import Float32
+```
 
 ## 4. 在状态机 YAML 注册状态
 
@@ -453,7 +435,71 @@ def on_update(self, ctx: BxiExample, dt: float) -> None:
 
 高危动作更应该在状态内部保留安全退出，而不是只依赖外部按键。
 
-## 15. 使用模型状态作为动作
+## 15. 使用速度输入和 get_cmd_vel
+
+如果状态需要遥控速度，不要直接读 `MotionCommands`，也不要直接读 `ctx.raw_cmd_vel`。在状态类里调用：
+
+```python
+cmd_vel = self.get_cmd_vel(ctx)
+```
+
+默认 `RobotControlState.get_cmd_vel(ctx)` 会做这些事：
+
+```text
+读取 ctx.current_raw_cmd_vel
+  -> 查询当前状态 YAML 里的 speed_profile
+  -> 从 speed_profiles 取缩放和限幅
+  -> 调用 process_cmd_vel(ctx, cmd_vel) 做状态私有处理
+  -> 返回处理后的 [vx, vy, yaw]
+  -> 写入 ctx.current_cmd_vel
+```
+
+状态 YAML 示例：
+
+```yaml
+states:
+  normal:
+    behavior: NormalState
+    speed_profile: normal
+```
+
+代码示例：
+
+```python
+def get_motor_frame(self, ctx: BxiExample, dt: float) -> Optional[MotorFrame]:
+    cmd_vel = self.get_cmd_vel(ctx)
+    qpos, _ = ctx.normal.inference_step(
+        ctx.current_q,
+        ctx.current_dq,
+        ctx.current_quat_wxyz,
+        ctx.current_omega,
+        cmd_vel,
+    )
+    return self._motor_frame(qpos, ctx.normal.kps, ctx.normal.kds)
+```
+
+规则：
+
+- 状态没有 `speed_profile` 时，`get_cmd_vel(ctx)` 返回零速度。
+- `speed_profile` 写错时会 warning 一次，并返回零速度。
+- 状态不调用 `get_cmd_vel(ctx)` 时，速度配置不会影响这个状态。
+- 需要特殊处理时重写 `process_cmd_vel(ctx, cmd_vel)`，不要直接写 `ctx.current_cmd_vel`。
+
+重写示例：只允许前后速度，禁止横移：
+
+```python
+def process_cmd_vel(
+    self,
+    ctx: BxiExample,
+    cmd_vel: np.ndarray,
+) -> Optional[np.ndarray]:
+    cmd_vel[1] = 0.0
+    return cmd_vel
+```
+
+`get_cmd_vel(ctx)` 会把 `process_cmd_vel()` 的返回值统一写入 `ctx.current_cmd_vel`。如果你在 `process_cmd_vel()` 里直接原地修改 `cmd_vel`，也可以返回 `None`。
+
+## 16. 使用模型状态作为动作
 
 如果状态要调用模型，建议模式参考已有状态：
 
@@ -467,7 +513,11 @@ def on_update(self, ctx: BxiExample, dt: float) -> None:
 ```python
 def on_prepare_enter(self, ctx: BxiExample, from_state, transition) -> None:
     super().on_prepare_enter(ctx, from_state, transition)
-    ctx.preheat_model(ctx.my_policy, with_cmd_vel=True)
+    ctx.preheat_model(
+        ctx.my_policy,
+        with_cmd_vel=True,
+        cmd_vel=self.get_cmd_vel(ctx),
+    )
 
 def on_enter(self, ctx: BxiExample) -> None:
     self.reset_loop(ctx)
@@ -481,13 +531,14 @@ def get_first_frame(self, ctx: BxiExample) -> Optional[MotorFrame]:
     )
 
 def get_motor_frame(self, ctx: BxiExample, dt: float) -> Optional[MotorFrame]:
-    qpos = ctx.my_policy.inference_step(...)
+    cmd_vel = self.get_cmd_vel(ctx)
+    qpos = ctx.my_policy.inference_step(..., cmd_vel)
     return self._motor_frame(qpos, ctx.my_policy.kps, ctx.my_policy.kds)
 ```
 
 如果需要新增模型对象，修改 `bxi_example_demo.py` 的模型加载，并确认 launch 里有对应模型 key。
 
-## 16. 编译和运行
+## 17. 编译和运行
 
 编译：
 
@@ -525,16 +576,16 @@ ros2 topic echo /simulation/state_machine_info
 ros2 topic echo /motion_commands
 ```
 
-## 17. 新状态 checklist
+## 18. 新状态 checklist
 
 ```text
 1. 新建状态类，继承 RobotControlState。
 2. 状态私有变量放 self。
 3. ctx 类型直接写 BxiExample。
-4. 实现 on_enter / on_update。
+4. 实现 on_enter / on_update，或实现 get_motor_frame 让基类默认输出。
 5. 如果需要过渡，提供 get_first_frame。
-6. 在 robot_states.py 导入状态类。
-7. 如果新建子包，更新 setup.py packages。
+6. 如果状态自己订阅话题，实现 on_bind(ctx)。
+7. 如果状态需要速度输入，YAML 写 speed_profile，代码调用 self.get_cmd_vel(ctx)。
 8. 在 elf3_state_machine.yaml 的 states 注册状态。
 9. 给入口状态添加 transitions.on_event。
 10. 在 remote_events 声明 event -> btn_N/value。

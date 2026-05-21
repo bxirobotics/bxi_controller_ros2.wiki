@@ -11,6 +11,8 @@ SinWaveState
 - YAML 参数。
 - 键盘和手柄绑定。
 - `remote_events`。
+- `on_bind(ctx)` 中创建状态自己的订阅。
+- `get_cmd_vel(ctx)` 读取速度输入，`process_cmd_vel(ctx, cmd_vel)` 做状态私有处理。
 - 自动返回。
 - action 暂停。
 - 第一帧。
@@ -35,6 +37,7 @@ SinWaveState
 - 先不接遥控器，直接把 `initial_state` 临时改成 `sin_wave` 验证状态代码。
 - 加 `params`。
 - 加 `get_first_frame()`。
+- 用 `on_bind(ctx)` 创建状态自己的订阅。
 - 加 action。
 - 加安全退出。
 
@@ -48,7 +51,7 @@ SinWaveState
 - 在 launch 的 `npz_file_dict` / `onnx_file_dict` 增加 key。
 - 在 `BxiExample` 中实例化 policy。
 - 直接在 `robot_states.py` 里写 `WaveMotionState`。
-- 实现模型预热、第一帧、播放结束、暂停 action。
+- 实现模型预热、第一帧、速度输入、播放结束、暂停 action。
 - 把 `model_keys` 写进发布保护。
 
 ### 第 3 课：绑定按键并接入状态机

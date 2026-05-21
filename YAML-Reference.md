@@ -720,13 +720,31 @@ normal_run:
   yaw_scale: 1.0
 ```
 
-当前 `BxiExample.apply_velocity_profile()` 使用：
+`speed_profiles` 由 `RobotControlState.get_cmd_vel(ctx)` 使用。状态 YAML 通过 `speed_profile` 选择一个 profile：
 
-- `vx_scale`
-- `vx_min`
-- `vx_max`
-- `vy_scale`
-- `yaw_scale`
+```yaml
+states:
+  normal:
+    behavior: NormalState
+    speed_profile: normal_run
+```
+
+支持字段：
+
+- `vx_scale`：`vel_des.x` 缩放，默认 `1.0`。
+- `vy_scale`：`vel_des.y` 缩放，默认 `1.0`。
+- `yaw_scale`：`yawdot_des` 缩放，默认 `1.0`。
+- `vx_min` / `vx_max`：前后速度限幅，默认不限。
+- `vy_min` / `vy_max`：左右速度限幅，默认不限。
+- `yaw_min` / `yaw_max`：转向速度限幅，默认不限。
+
+运行规则：
+
+- 状态调用 `self.get_cmd_vel(ctx)` 时才会应用。
+- 状态重写 `process_cmd_vel(ctx, cmd_vel)` 时，可以在 profile 之后继续做滤波、限速或屏蔽方向。
+- 状态没有 `speed_profile` 时返回 `[0, 0, 0]`。
+- 状态引用不存在的 profile 时 warning 一次，并返回 `[0, 0, 0]`。
+- 处理后的速度会写入 `ctx.current_cmd_vel`，同时出现在 `state_machine_info.cmd_vel`。
 
 ## 15. states
 
@@ -747,7 +765,7 @@ sin_wave:
 - `id`：可选。通常不写，自动分配。
 - `behavior`：Python 类名。
 - `params`：传给状态类构造函数。
-- `speed_profile`：引用 `speed_profiles`。
+- `speed_profile`：引用 `speed_profiles`；状态调用 `self.get_cmd_vel(ctx)` 时生效。
 - `transitions`：状态转移定义。
 
 ## 16. transitions.on_event

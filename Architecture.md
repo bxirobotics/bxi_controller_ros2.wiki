@@ -78,7 +78,7 @@ tools/README.md
 | state | `states` | `normal` | 状态机当前业务状态 |
 | behavior | Python 类 | `NormalState` | 状态对应执行代码 |
 | transition profile | `transition_profiles` | `first_frame_switch` | 状态切换过渡方式 |
-| speed profile | `speed_profiles` | `normal_run` | 当前状态的速度缩放 |
+| speed profile | `speed_profiles` | `normal_run` | 状态通过 `get_cmd_vel()` 使用的速度缩放 |
 | action | state 或全局 handler | `toggle_dance_pause` | 不切状态，只执行动作 |
 
 ## 为什么不改 MotionCommands
@@ -103,6 +103,8 @@ tools/README.md
 - 改 `robot_states.py` 或新建状态文件。
 - 改 `elf3_state_machine.yaml`。
 - 改 `xbox_default.yaml` 绑定按键。
+- 状态需要自己订阅话题时，实现 `on_bind(ctx)`，不要把 ROS 订阅放进 `__init__()`。
+- 状态需要速度输入时，在状态类里调用 `self.get_cmd_vel(ctx)`，不要直接读遥控器消息。
 
 新增过渡行为：
 

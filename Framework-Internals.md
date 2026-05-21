@@ -366,10 +366,19 @@ load_files()
 加载模型
 init_pub_sub()
 build_robot_states()
+bind_robot_states()
 RobotStateMachine(...)
 RemoteEventAdapter(...)
 创建 timer
 ```
+
+`bind_robot_states()` 会对每个状态调用一次：
+
+```python
+state.on_bind(self)
+```
+
+调用时机在状态对象创建之后、`RobotStateMachine` 构造之前。因为状态机初始化会进入初始状态，所以状态需要订阅话题、创建 client 或初始化 ROS 资源时，应该放在 `on_bind(ctx)`，不要放进 `__init__()`。
 
 ## 14. BxiExample timer_callback
 
@@ -384,6 +393,8 @@ dt = 0.02
 ```text
 前置 reset 流程
   -> 读取传感器缓存
+  -> 把 raw_cmd_vel 快照为 current_raw_cmd_vel
+  -> 清空 current_cmd_vel，等待当前状态写入处理后的速度
   -> 取出 pending_remote_events
   -> state_machine.update(dt, events)
   -> 如果不在 transition:
@@ -406,10 +417,23 @@ motion_commands
 收到消息：
 
 ```text
-apply_velocity_profile(msg)
+raw_cmd_vel = [msg.vel_des.x, msg.vel_des.y, msg.yawdot_des]
 events = remote_event_adapter.extract_events(msg)
 pending_remote_events.extend(events)
 ```
+
+`joy_callback` 只保存原始速度和提取 event，不再直接应用 `speed_profiles`。速度缩放放在状态侧：
+
+```text
+当前状态调用 self.get_cmd_vel(ctx)
+  -> 读取 ctx.current_raw_cmd_vel
+  -> 查 states.<当前状态>.speed_profile
+  -> 按 speed_profiles 缩放和限幅
+  -> 调用状态的 process_cmd_vel(ctx, cmd_vel)
+  -> 写入 ctx.current_cmd_vel
+```
+
+这样不同状态可以选择不用速度、正常使用速度，或重写 `process_cmd_vel(ctx, cmd_vel)` 做自己的滤波和限制。`ctx.current_cmd_vel` 的写入由 `get_cmd_vel(ctx)` 统一完成。
 
 `RemoteEventAdapter` 对每个 event 记录上一次 slot 值。
 
@@ -616,6 +640,8 @@ state_machine.snapshot(include_graph=True)
 - 状态图。
 - 当前事件。
 - 当前速度命令。
+
+这里的速度命令是 `ctx.current_cmd_vel`，也就是当前状态调用 `get_cmd_vel(ctx)` 后得到的处理结果。遥控器最近一次原始速度保存在 `ctx.current_raw_cmd_vel`，不会直接发布到状态信息里。
 
 ## 23. 高上限扩展点
 

@@ -229,6 +229,8 @@ states:
 - action 不切状态。
 - after 自动返回。
 - inline transition 覆盖。
+- `normal` 声明 `speed_profile`，并由 `NormalState.get_cmd_vel(ctx)` 使用速度输入。
+- `sin_wave` 没有 `speed_profile`，所以它默认不受摇杆速度影响。
 
 ## 8. 状态图导出
 

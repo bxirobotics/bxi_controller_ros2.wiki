@@ -546,7 +546,55 @@ class SinWaveState(RobotControlState):
 - 想纯配置控制固定时间退出，用 `after`。
 - 想在代码里根据内部条件退出，用 `duration + on_update()`。
 
-## 13. 本课检查清单
+## 13. 可选：让状态订阅自己的话题
+
+如果某个状态需要额外传感器或外部命令，不要在 `__init__()` 里调用 `ctx.create_subscription()`。构造函数只保存参数和私有变量；ROS 资源放到 `on_bind(ctx)`。
+
+示例：状态订阅一个外部幅值话题，并用它覆盖 `sin()` 幅值。
+
+先在 `__init__()` 里加缓存变量：
+
+```python
+self.external_amplitude = None
+self.amplitude_sub = None
+```
+
+再在类里加：
+
+```python
+def on_bind(self, ctx: BxiExample) -> None:
+    self.amplitude_sub = ctx.create_subscription(
+        Float32,
+        "sin_wave_amplitude",
+        self._amplitude_callback,
+        10,
+    )
+
+def _amplitude_callback(self, msg: Float32) -> None:
+    self.external_amplitude = float(msg.data)
+```
+
+然后在 `get_motor_frame()` 里使用：
+
+```python
+amplitude = self.amplitude
+if self.external_amplitude is not None:
+    amplitude = self.external_amplitude
+
+qpos[self.joint] += amplitude * math.sin(
+    2.0 * math.pi * self.frequency * self.elapsed
+)
+```
+
+还需要在 `robot_states.py` 顶部补一个 import：
+
+```python
+from std_msgs.msg import Float32
+```
+
+`on_bind(ctx)` 会在所有状态对象创建后调用一次，早于状态机进入初始状态。订阅 callback 通常只缓存数据，控制输出仍放在 `get_motor_frame()` 或 `on_update()`。
+
+## 14. 本课检查清单
 
 ```text
 1. SinWaveState 直接写在 robot_states.py 里。
@@ -556,6 +604,7 @@ class SinWaveState(RobotControlState):
 5. initial_state 临时设成 sin_wave 后，仿真能进入该状态。
 6. /simulation/state_machine_info 能看到 current.name = sin_wave。
 7. 验证完成后，把 initial_state 改回 zero_torque。
+8. 如果状态要订阅自己的话题，用 on_bind(ctx)，不要写在 __init__()。
 ```
 
 下一课：[手把手 2：从零添加模型动作状态](Hands-On-Model-State)。
