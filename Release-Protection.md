@@ -22,19 +22,19 @@ protected_states:
     behavior:
       - FlipState
       - BackFlipState
-    events: [back_flip]
     model_keys: [back_flip]
     files:
       - ../data/back_flip.npz
+      - ../data/back_flip.onnx
 
   forward_flip:
     behavior:
       - FlipState
       - ForwardFlipState
-    events: [forward_flip]
     model_keys: [forward_flip]
     files:
       - ../data/forward_flip.npz
+      - ../data/forward_flip.onnx
 ```
 
 ## 2. protected_states.<state>
@@ -83,11 +83,21 @@ behaviors:
   - BackFlipState
 ```
 
-## 4. events
+## 4. 状态机事件
+
+不需要在 `release_protection.yaml` 里声明事件。
+
+脚本会从状态机配置的 `states.*.transitions.on_event` 自动推导和被删除状态相关的 event。例如公开状态里有：
 
 ```yaml
-events: [back_flip]
+normal:
+  transitions:
+    on_event:
+      back_flip_event:
+        to: back_flip
 ```
+
+删除 `back_flip` 状态时，脚本会自动识别 `back_flip_event`。
 
 影响状态机配置：
 
@@ -103,7 +113,7 @@ events: [back_flip]
 
 保留规则：
 
-- 如果非保护状态还引用这个 event，脚本不强删，输出 warning。
+- 如果推导出的 event 仍被非保护状态用于非保护目标或 action，脚本不强删，输出 warning。
 - 如果底层 output 同时服务公开 event，脚本不强删，输出 warning。
 - warning 不会中断脚本。
 
@@ -115,18 +125,17 @@ model_keys: [back_flip]
 
 影响：
 
-- 从 launch 文件的模型字典中删除对应 key。
-- 支持 `npz_file_dict` / `onnx_file_dict` 这类一行一个 key 的字典写法。
-- 删除从字典项推导出来的模型文件。
 - 从 `bxi_example_demo.py` 删除 `self.<model_key> = ...` 形式的模型初始化代码块。
 - 加入 self-check token 检查。
+
+`model_keys` 不会删除任何模型文件。要删除的 `.npz`、`.onnx` 或其他资源文件必须统一写在 `files` 字段里。
 
 例如：
 
 ```python
 self.back_flip = DanceMotionPolicyGravityIsaaclab(
-    self.npz_file_dict["back_flip"],
-    self.onnx_file_dict["back_flip"],
+    self.data_file("back_flip.npz"),
+    self.data_file("back_flip.onnx"),
     start_frame=40,
 )
 ```
@@ -144,6 +153,7 @@ self.<model_key> =
 ```yaml
 files:
   - ../data/back_flip.npz
+  - ../data/back_flip.onnx
 ```
 
 影响：
@@ -161,7 +171,6 @@ files:
 config/elf3_state_machine.yaml
 <python_package>/robot_states.py
 <python_package>/bxi_example_demo.py
-launch/*.launch.py
 ```
 
 特殊 example 可以覆盖：
@@ -171,7 +180,6 @@ paths:
   state_machine: elf3_state_machine.yaml
   robot_states: ../bxi_example_py_elf3/robot_states.py
   demo_node: ../bxi_example_py_elf3/bxi_example_demo.py
-  launch_glob: ../launch/*.launch.py
 ```
 
 ## 8. 运行脚本
