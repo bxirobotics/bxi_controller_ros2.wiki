@@ -27,10 +27,12 @@ install/bxi_example_py_elf3/share/bxi_example_py_elf3/data/
 因此新增 `.npz` / `.onnx` 后需要重新：
 
 ```bash
-colcon build --symlink-install --packages-select bxi_example_py_elf3
+colcon build --packages-select bxi_example_py_elf3
 ```
 
-## 2. launch 中的模型字典
+如果正在使用热重载，不建议用 `--symlink-install`。普通 build 会在修改完成后更新 `install/` 目录，从而触发一次热重载；`--symlink-install` 会让编辑器自动保存直接触发重载。
+
+## 2. launch 负责运行环境
 
 仿真 launch：
 
@@ -44,74 +46,58 @@ src/bxi_example_py_elf3/launch/example_demo.launch.py
 src/bxi_example_py_elf3/launch/example_demo_hw.launch.py
 ```
 
-两个文件都有：
+launch 只负责启动环境和节点参数，例如：
 
 ```python
-npz_file_dict = {
-    "recover": "data/recover.npz",
-    "dance": "data/dance.npz",
-}
-
-onnx_file_dict = {
-    "normal": "data/amp_terrain.onnx",
-    "dance": "data/dance.onnx",
-}
+{"/topic_prefix": "simulation/"}
+{"/state_machine_config": state_machine_config}
+{"/hot_reload": True}
 ```
 
-然后转成绝对路径：
+模型路径不再通过 launch 的 `npz_file_dict` / `onnx_file_dict` 传入。
 
-```python
-for key, value in npz_file_dict.items():
-    npz_file_dict[key] = os.path.join(get_package_share_path("bxi_example_py_elf3"), value)
-```
+## 3. BxiExample 如何声明模型
 
-再作为 ROS 参数传给节点：
-
-```python
-{"/npz_file_dict": json.dumps(npz_file_dict)}
-{"/onnx_file_dict": json.dumps(onnx_file_dict)}
-```
-
-## 3. BxiExample 如何读取模型字典
-
-在：
+模型在：
 
 ```text
 src/bxi_example_py_elf3/bxi_example_py_elf3/bxi_example_demo.py
 ```
 
-`load_files()` 中：
+`load_models()` 中直接声明：
 
 ```python
-self.declare_parameter('/npz_file_dict', json.dumps({}))
-npz_file_json = self.get_parameter('/npz_file_dict').value
-self.npz_file_dict = json.loads(npz_file_json)
-
-self.declare_parameter('/onnx_file_dict', json.dumps({}))
-onnx_file_json = self.get_parameter('/onnx_file_dict').value
-self.onnx_file_dict = json.loads(onnx_file_json)
-```
-
-所以模型 key 必须在 launch 字典里存在。
-
-如果代码写：
-
-```python
-self.wave_motion = DanceMotionPolicyGravityIsaaclab(
-    self.npz_file_dict["wave_motion"],
-    self.onnx_file_dict["wave_motion"],
+self.noarm: HumanoidGaitPolicyLite = HumanoidGaitPolicyLite(
+    model_file("arm8.onnx")
 )
 ```
 
-而 launch 没有 `"wave_motion"`，启动就会 `KeyError`。
+`model_file()` 会从包的 `data/` 目录解析文件路径，并记录当前模型文件。记录到的 `.onnx` / `.npz` 会参与热重载监控。热重载调试时推荐普通 build，不使用 `--symlink-install`，避免自动保存导致频繁重载。
+
+如果要换模型，直接改这里：
+
+```python
+self.noarm: HumanoidGaitPolicyLite = HumanoidGaitPolicyLite(
+    model_file("new_arm8.onnx")
+)
+```
+
+热重载细节看 [热重载](Hot-Reload)。
 
 ## 4. 什么时候改 launch，什么时候改 YAML
 
 改 launch：
 
-- 新增 `.npz` / `.onnx` 模型文件。
+- 切换仿真或硬件入口。
+- 调整 `topic_prefix`。
+- 调整 `state_machine_config`。
+- 调整 `/hot_reload` 默认值。
+
+改 `bxi_example_demo.py`：
+
+- 新增或替换 `.npz` / `.onnx` 模型文件。
 - 新增 `BxiExample` 中要加载的模型对象。
-- 仿真和硬件都要能用这个模型。
+- 调整模型构造参数，例如 `start_frame`。
 
 改状态机 YAML：
 
@@ -128,10 +114,9 @@ self.wave_motion = DanceMotionPolicyGravityIsaaclab(
 
 ## 5. 模型对象命名规范
 
-推荐三处使用同一个 key：
+推荐两处使用同一个 key：
 
 ```text
-launch dict key: wave_motion
 BxiExample member: self.wave_motion
 state params policy_attr: wave_motion
 ```
@@ -236,7 +221,6 @@ def get_first_frame(self, ctx):
 protected_states:
   wave_motion:
     behavior: WaveMotionState
-    events: [wave_motion]
     model_keys: [wave_motion]
     files:
       - ../data/wave_motion.npz
@@ -245,23 +229,23 @@ protected_states:
 
 `model_keys` 会影响：
 
-- launch 中的 `npz_file_dict`。
-- launch 中的 `onnx_file_dict`。
-- demo node 中的 `self.<model_key> = ...` 初始化块。
+- demo node 中的 `self.<model_key> = ...` 或 `self.<model_key>: Type = ...` 初始化块。
+
+要删除的 `.npz` / `.onnx` 必须显式写在 `files` 中。`model_keys` 不会隐式删除模型文件。
 
 ## 10. 常见错误
 
-`KeyError: '<model_key>'`：
+模型成员不存在：
 
-- launch 字典没加 key。
-- 只改了仿真 launch，没改硬件 launch。
-- 没重新 build。
+- `bxi_example_demo.py` 没声明 `self.<model_key>`。
+- YAML 的 `policy_attr` 和 `BxiExample` 成员名不一致。
+- 热重载失败后仍在使用旧代码，查看日志中的 `hot reload failed`。
 
 模型文件找不到：
 
 - 文件不在 `data/`。
-- 文件名和 launch 字典不一致。
-- 没重新 build。
+- `model_file("...")` 里的文件名写错。
+- 当前运行环境没有看到新增文件；普通 build 场景下需要重新 `colcon build --packages-select bxi_example_py_elf3`。
 
 状态进入时第一帧为空：
 

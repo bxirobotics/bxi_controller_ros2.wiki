@@ -30,7 +30,8 @@
 9. [框架底层运行原理](Framework-Internals)
 10. [高级配置范式](Advanced-Recipes)
 11. [发布保护与公开版同步](Release-Protection)
-12. [调试、验证与常见问题](Debugging)
+12. [热重载](Hot-Reload)
+13. [调试、验证与常见问题](Debugging)
 
 ## 按任务查找
 
@@ -56,6 +57,10 @@
 想把配置写到更高上限：
 
 - 看 [高级配置范式](Advanced-Recipes)。
+
+想运行时替换模型、状态代码或状态机配置：
+
+- 看 [热重载](Hot-Reload)。
 
 想发布公开版并删除高危动作：
 

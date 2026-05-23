@@ -7,7 +7,7 @@
 常用编译：
 
 ```bash
-colcon build --symlink-install --packages-select remote_controller bxi_example_py_elf3
+colcon build --packages-select remote_controller bxi_example_py_elf3
 ```
 
 加载环境：
@@ -17,6 +17,8 @@ source install/setup.bash
 ```
 
 如果只改 wiki，不需要编译。
+
+如果正在调试热重载，不建议使用 `--symlink-install`。普通 build 会在代码修改完成后更新 `install/` 目录并触发一次热重载；`--symlink-install` 可能因为编辑器自动保存而频繁触发热重载。
 
 ## 2. 单独看遥控器输出
 
@@ -186,8 +188,8 @@ outputs:
 
 - `release_protection.yaml` 的 `protected_states.<state>` 是否和状态名一致。
 - `behavior` 是否包含所有需要删除的类。
-- `events` 是否包含状态机事件。
-- `model_keys` 是否和 `self.<model_key>` 以及 launch 字典 key 一致。
+- 要删除的模型文件是否都显式写在 `files` 中。
+- `model_keys` 是否和 `self.<model_key>` 一致。
 - `files` 相对路径是否按 manifest 所在目录解析。
 
 运行：
@@ -205,7 +207,45 @@ python3 tools/sanitize_release.py \
 rg "BackFlipState|ForwardFlipState|back_flip|forward_flip" dist/public_release
 ```
 
-## 15. 最小验证 checklist
+## 15. 热重载没有生效或有明显延迟
+
+先确认热重载是否开启：
+
+- 仿真 `example_demo.launch.py` 默认 `"/hot_reload": True`。
+- 硬件 `example_demo_hw.launch.py` 支持热重载，但默认 `"/hot_reload": False`。
+- 真机上临时开启前先在仿真验证，并确认机器人处于安全姿态。
+
+检查改动位置：
+
+- 换模型路径：改 `bxi_example_demo.py` 的 `load_models()`。
+- 覆盖模型文件：确认 `.onnx` / `.npz` 是当前 `load_models()` 正在引用的文件。
+- 改状态类：改 `robot_states.py`。
+- 改状态机结构：改 `elf3_state_machine.yaml`。
+- 改遥控器映射：改 `remote_controller/config/xbox_default.yaml`。
+- 改 launch 参数：需要重启 launch，不能靠热重载。
+
+推荐触发方式：
+
+- 不使用 `--symlink-install`。
+- 修改 `src/` 下代码或模型。
+- 修改完成后执行对应 package 的 `colcon build --packages-select ...`。
+- build 更新 `install/` 目录后，运行中的 demo 节点或 `remote_controller` 会看到文件变化并触发热重载。
+
+如果使用了 `--symlink-install`：
+
+- 编辑器自动保存可能导致还没改完就触发热重载。
+- 保存多次会触发多次重载。
+- 真机上尤其不建议这样调试。
+
+如果看到 actuator delay：
+
+- 模型加载已放到后台线程，正常情况下控制循环只做最终替换。
+- `robot_states.py` 和 `elf3_state_machine.yaml` 的结构热重载仍是同步提交，真机上不要在高风险动作中修改。
+- 新模型很大时可能仍有 CPU/内存带宽竞争，先在仿真观察日志和控制周期。
+
+更多说明看 [热重载](Hot-Reload)。
+
+## 16. 最小验证 checklist
 
 新增状态后：
 
