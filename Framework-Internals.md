@@ -365,7 +365,7 @@ load_files()
 
 加载模型
 init_pub_sub()
-build_robot_states()
+utils/robot_state_builder.py -> build_robot_states()
 bind_robot_states()
 RobotStateMachine(...)
 RemoteEventAdapter(...)
@@ -459,7 +459,7 @@ back_flip:
 核心文件：
 
 ```text
-src/bxi_example_py_elf3/bxi_example_py_elf3/state_machine.py
+src/bxi_example_py_elf3/bxi_example_py_elf3/utils/state_machine.py
 ```
 
 每周期：
@@ -668,8 +668,10 @@ state_machine.snapshot(include_graph=True)
 扩展时保持分层：
 
 ```text
-通用状态机能力 -> state_machine.py
-机器人电机过渡 -> robot_state_base.py
+通用状态机能力 -> utils/state_machine.py
+机器人电机过渡 -> utils/robot_state_base.py
+状态自动发现和实例化 -> utils/robot_state_builder.py
+热重载 -> utils/hot_reload.py
 具体动作行为 -> 状态类
 输入协议读取 -> InputDriver
 输入业务解释 -> YAML

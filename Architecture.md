@@ -51,8 +51,10 @@ src/remote_controller/src/motion_commands_adapter.cpp
 
 ```text
 src/bxi_example_py_elf3/config/elf3_state_machine.yaml
-src/bxi_example_py_elf3/bxi_example_py_elf3/state_machine.py
-src/bxi_example_py_elf3/bxi_example_py_elf3/robot_state_base.py
+src/bxi_example_py_elf3/bxi_example_py_elf3/utils/state_machine.py
+src/bxi_example_py_elf3/bxi_example_py_elf3/utils/robot_state_base.py
+src/bxi_example_py_elf3/bxi_example_py_elf3/utils/robot_state_builder.py
+src/bxi_example_py_elf3/bxi_example_py_elf3/utils/hot_reload.py
 src/bxi_example_py_elf3/bxi_example_py_elf3/robot_states.py
 src/bxi_example_py_elf3/bxi_example_py_elf3/bxi_example_demo.py
 ```
@@ -108,9 +110,14 @@ tools/README.md
 
 新增过渡行为：
 
-- 通用行为改 `robot_state_base.py`。
+- 通用行为改 `utils/robot_state_base.py`。
 - 某状态专属行为写在该状态类里。
-- 不要把行为专用字段硬塞进 `state_machine.py`。
+- 不要把行为专用字段硬塞进 `utils/state_machine.py`。
+
+框架辅助代码：
+
+- 状态自动发现和实例化在 `utils/robot_state_builder.py`。
+- 热重载实现放在 `utils/hot_reload.py`，`bxi_example_demo.py` 里只保留模型声明和业务流程。
 
 新增遥控器：
 

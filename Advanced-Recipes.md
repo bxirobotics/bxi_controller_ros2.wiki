@@ -286,7 +286,7 @@ transition:
 kp_start = str(transition.data.get("kp_start", "current"))
 ```
 
-适合把行为参数留在 YAML，而不是把字段写死到 `state_machine.py`。
+适合把行为参数留在 YAML，而不是把字段写死到 `utils/state_machine.py`。
 
 ## 12. 状态内部 action
 

@@ -176,7 +176,7 @@ transition_profiles:
 - `kp_start: target`：从目标 `kp` 开始。
 - `kd_start` 同理。
 
-`data` 不是状态机核心字段。状态机只保存和透传它，具体含义由 `robot_state_base.py` 或状态类解释。
+`data` 不是状态机核心字段。状态机只保存和透传它，具体含义由 `utils/robot_state_base.py` 或状态类解释。
 
 `dual_running_blend` 的 `data`：
 

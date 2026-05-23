@@ -87,7 +87,7 @@ import numpy as np
 重点：
 
 - `ctx: BxiExample` 明确写出来，方便代码提示和类型检查。
-- `state_machine.py` 仍然保持泛型，不依赖 `BxiExample`。
+- `utils/state_machine.py` 仍然保持泛型，不依赖 `BxiExample`。
 - `elapsed`、`base_qpos`、`joint`、`amplitude`、`frequency` 是状态私有变量，放在 `self` 上。
 - `get_first_frame()` 给进入过渡使用。
 - `get_motor_frame()` 是推荐的电机目标计算接口，返回 `(qpos, kp, kd)`。
@@ -96,7 +96,7 @@ import numpy as np
 
 ## 3. 自动发现和 on_bind
 
-`build_robot_states()` 会从当前已加载的 `RobotControlState` 子类里找行为类。直接写在 `robot_states.py` 里时，不需要手动注册，也不需要手动写 id。
+`utils/robot_state_builder.py` 里的 `build_robot_states()` 会从当前已加载的 `RobotControlState` 子类里找行为类。直接写在 `robot_states.py` 里时，不需要手动注册，也不需要手动写 id。
 
 如果状态需要创建自己的 ROS 订阅、client 或 timer，实现：
 

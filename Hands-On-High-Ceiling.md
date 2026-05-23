@@ -335,7 +335,7 @@ protected_states:
 4. 状态切换用 remote_events。
 5. 状态类只关心当前状态运行逻辑。
 6. 状态私有变量放 self。
-7. 过渡共用逻辑放 robot_state_base.py。
+7. 过渡共用逻辑放 utils/robot_state_base.py。
 8. 过渡私有参数放 transition.data。
 9. driver 不写业务状态名。
 10. 发布保护只通过 release_protection.yaml 描述。

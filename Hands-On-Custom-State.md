@@ -57,7 +57,7 @@ class ZeroTorqueState(RobotControlState):
 
 本课的新状态就直接加在这个文件里。推荐先放在 `InitialPosState` 后面、`DanceState` 前面，这样简单状态和模型状态分开一些。
 
-你不需要手动写 id，也不需要手动注册类。文件底部的 `build_robot_states()` 会从当前已加载的 `RobotControlState` 子类里找到 `SinWaveState`。
+你不需要手动写 id，也不需要手动注册类。`utils/robot_state_builder.py` 里的 `build_robot_states()` 会从当前已加载的 `RobotControlState` 子类里找到 `SinWaveState`。
 
 ## 2. 添加最小 SinWaveState
 
@@ -116,7 +116,7 @@ from typing import Optional
 
 import numpy as np
 
-from bxi_example_py_elf3.robot_state_base import MotorFrame, RobotControlState
+from bxi_example_py_elf3.utils.robot_state_base import MotorFrame, RobotControlState
 ```
 
 这个状态的运行逻辑是：

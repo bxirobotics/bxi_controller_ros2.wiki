@@ -19,20 +19,20 @@ first_frame_blend_pose_gain
 修改：
 
 ```text
-src/bxi_example_py_elf3/bxi_example_py_elf3/robot_state_base.py
+src/bxi_example_py_elf3/bxi_example_py_elf3/utils/robot_state_base.py
 src/bxi_example_py_elf3/config/elf3_state_machine.yaml
 ```
 
 不改：
 
 ```text
-src/bxi_example_py_elf3/bxi_example_py_elf3/state_machine.py
+src/bxi_example_py_elf3/bxi_example_py_elf3/utils/state_machine.py
 ```
 
 原因：
 
-- `state_machine.py` 是通用状态机。
-- 机器人电机过渡属于机器人层，应该放 `robot_state_base.py`。
+- `utils/state_machine.py` 是通用状态机。
+- 机器人电机过渡属于机器人层，应该放 `utils/robot_state_base.py`。
 - 行为参数放 `transition.data`，不要把专用字段硬编码进 `TransitionProfile`。
 
 ## 1. 先理解过渡生命周期
@@ -96,7 +96,7 @@ transition_profiles:
 打开：
 
 ```text
-src/bxi_example_py_elf3/bxi_example_py_elf3/robot_state_base.py
+src/bxi_example_py_elf3/bxi_example_py_elf3/utils/robot_state_base.py
 ```
 
 找到：
@@ -238,7 +238,7 @@ def _enter_first_frame_blend_pose_gain(
     )
 ```
 
-这个函数没有改 `state_machine.py`。它只使用：
+这个函数没有改 `utils/state_machine.py`。它只使用：
 
 - `transition.enter_behavior`
 - `transition.data`
@@ -331,10 +331,10 @@ transition:
 
 ## 11. 状态专属过渡行为
 
-如果某个过渡只服务 `SinWaveState`，不要写到 `robot_state_base.py`，直接写状态类：
+如果某个过渡只服务 `SinWaveState`，不要写到 `utils/robot_state_base.py`，直接写状态类：
 
 ```python
-from bxi_example_py_elf3.state_machine import StateBehavior, TransitionProfile
+from bxi_example_py_elf3.utils.state_machine import StateBehavior, TransitionProfile
 
 
 def on_enter_transition(
@@ -366,7 +366,7 @@ transition_profiles:
 
 判断标准：
 
-- 多个状态复用：写 `robot_state_base.py`。
+- 多个状态复用：写 `utils/robot_state_base.py`。
 - 只有一个状态使用：写状态类。
 
 ## 12. 调试过渡
@@ -410,14 +410,14 @@ ros2 topic echo /simulation/state_machine_info
 ```text
 1. 直接使用已有 profile
 2. 在 YAML inline 覆盖单次 transition
-3. 在 robot_state_base.py 或状态类中新增 enter_behavior / exit_behavior
+3. 在 utils/robot_state_base.py 或状态类中新增 enter_behavior / exit_behavior
 ```
 
 你也应该理解为什么：
 
 ```text
 transition.data 是行为私有参数
-state_machine.py 不应该硬编码 enter_kp_start 这类字段
+utils/state_machine.py 不应该硬编码 enter_kp_start 这类字段
 ```
 
 下一课：[手把手 5：从零使用双状态运行混合过渡](Hands-On-Dual-Running-Blend)。

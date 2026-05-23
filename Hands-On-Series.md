@@ -75,7 +75,7 @@ SinWaveState
 你会写代码：
 
 - 理解 transition 生命周期。
-- 在 `robot_state_base.py` 增加一个 `first_frame_blend_pose_gain` 行为。
+- 在 `utils/robot_state_base.py` 增加一个 `first_frame_blend_pose_gain` 行为。
 - 让位置从当前姿态插值到目标第一帧。
 - 让 `kp/kd` 按曲线渐变。
 - 用 `transition.data` 配置行为私有参数。

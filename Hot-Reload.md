@@ -2,6 +2,8 @@
 
 热重载用于在 demo 节点运行时更新状态机、状态代码和模型资源，减少频繁重启仿真或真机进程的成本。
 
+实现代码在 `src/bxi_example_py_elf3/bxi_example_py_elf3/utils/hot_reload.py`。`bxi_example_demo.py` 里只保留 `/hot_reload` 参数、`load_models()` 声明和控制循环里的调用点。
+
 ## 1. 启用方式
 
 热重载由 `BxiExample` 的 ROS 参数控制：

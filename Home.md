@@ -78,6 +78,6 @@
 - 每个具体状态是一个类，状态私有变量放在状态对象内部。
 - 状态自己的 ROS 订阅、client、timer 放在 `on_bind(ctx)`。
 - 状态需要速度输入时调用 `self.get_cmd_vel(ctx)`，并通过 YAML 的 `speed_profile` 声明能力。
-- `state_machine.py` 保持通用；机器人相关逻辑放到 `robot_state_base.py` 和具体状态类。
+- `utils/state_machine.py` 保持通用；机器人相关逻辑放到 `utils/robot_state_base.py` 和具体状态类。
 - 新遥控器 driver 只生产 raw source，不写业务状态名。
 - 发布保护以配置驱动，公开版只发布脱敏后的目录。

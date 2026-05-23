@@ -64,7 +64,7 @@ TransitionProfile(
 
 ## 3. 内置机器人过渡行为
 
-当前 `robot_state_base.py` 中有：
+当前 `utils/robot_state_base.py` 中有：
 
 - `hold_last_motor`：保持上一帧电机目标。
 - `first_frame_ramp_kp`：目标角度使用新状态第一帧，`kp/kd` 随 `progress` 增大。
@@ -128,12 +128,12 @@ fallback 可选：
 
 注意：状态机仍沿用现有生命周期，旧状态的 `on_exit()` 会在过渡开始时调用。当前内置状态的 `on_exit()` 只保存上一状态电机信息，不会销毁模型，所以仍可被采样。如果你自己写的状态要用 `dual_running_blend`，不要在 `on_exit()` 里释放过渡采样还需要的模型、缓存或动作数据。
 
-## 4. 什么时候改 robot_state_base.py
+## 4. 什么时候改 utils/robot_state_base.py
 
 通用行为放在：
 
 ```text
-src/bxi_example_py_elf3/bxi_example_py_elf3/robot_state_base.py
+src/bxi_example_py_elf3/bxi_example_py_elf3/utils/robot_state_base.py
 ```
 
 适合放这里的行为：
@@ -149,7 +149,7 @@ src/bxi_example_py_elf3/bxi_example_py_elf3/robot_state_base.py
 只服务某个状态的行为，直接写在状态类里：
 
 ```python
-from bxi_example_py_elf3.state_machine import StateBehavior, TransitionProfile
+from bxi_example_py_elf3.utils.state_machine import StateBehavior, TransitionProfile
 
 
 def on_enter_transition(
@@ -204,7 +204,7 @@ target_offset = float(transition.data.get("target_offset", 0.0))
 
 好处：
 
-- `state_machine.py` 不膨胀。
+- `utils/state_machine.py` 不膨胀。
 - 不同行为可以有自己的参数。
 - YAML 可读。
 
@@ -284,6 +284,6 @@ ros2 topic echo /simulation/state_machine_info
 - 常用过渡做成 profile。
 - 个别状态的小差异用 inline transition。
 - 行为专用参数放 `data`。
-- 通用行为放 `robot_state_base.py`。
+- 通用行为放 `utils/robot_state_base.py`。
 - 状态专属行为放状态类。
-- 不要在 `state_machine.py` 里写机器人电机细节。
+- 不要在 `utils/state_machine.py` 里写机器人电机细节。
