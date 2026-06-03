@@ -14,6 +14,7 @@
 6. [手把手 5：从零使用双状态运行混合过渡](Hands-On-Dual-Running-Blend)
 7. [手把手 6：从零写一个 UDP 自定义遥控器驱动](Hands-On-Custom-Input-Driver)
 8. [手把手 7：把示例升级到工程上限](Hands-On-High-Ceiling)
+9. [手把手 8：IsaacLab 模型从仿真到真机](Hands-On-Sim2Real)
 
 ## 参考手册
 
@@ -45,6 +46,7 @@
 
 - 从 [手把手 1：从零写一个自定义状态](Hands-On-Custom-State) 开始。
 - 如果这个动作依赖 `.npz` / `.onnx`，继续看 [手把手 2：从零添加模型动作状态](Hands-On-Model-State)。
+- 如果目标是 IsaacLab 模型上真机，直接看 [手把手 8：IsaacLab 模型从仿真到真机](Hands-On-Sim2Real)。
 - 需要更复杂的进入、退出动作时，看 [自定义过渡行为](Custom-Transition)。
 - 想让两个状态在过渡中同时运行并混合输出时，看 [手把手 5：从零使用双状态运行混合过渡](Hands-On-Dual-Running-Blend)。
 

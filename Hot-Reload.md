@@ -51,16 +51,16 @@ src/bxi_example_py_elf3/launch/example_demo_hw.launch.py
 模型在 `bxi_example_demo.py` 的 `load_models()` 中声明：
 
 ```python
-self.noarm: HumanoidGaitPolicyLite = HumanoidGaitPolicyLite(
-    model_file("new_arm2.onnx")
+self.withoutarm: HumanoidGaitPolicyLiteIsaaclab = HumanoidGaitPolicyLiteIsaaclab(
+    model_file("isaaclab_model/withoutarm.onnx")
 )
 ```
 
 运行时把它改成：
 
 ```python
-self.noarm: HumanoidGaitPolicyLite = HumanoidGaitPolicyLite(
-    model_file("new_arm8.onnx")
+self.withoutarm: HumanoidGaitPolicyLiteIsaaclab = HumanoidGaitPolicyLiteIsaaclab(
+    model_file("isaaclab_model/new_withoutarm.onnx")
 )
 ```
 
@@ -68,7 +68,7 @@ self.noarm: HumanoidGaitPolicyLite = HumanoidGaitPolicyLite(
 
 如果只是覆盖当前正在使用的 `.onnx` / `.npz` 文件，也会触发模型热重载。
 
-模型加载在后台线程中完成；控制循环只在后台加载成功后快速替换 `self.normal`、`self.noarm` 这类模型属性，以降低 actuator 发布延迟。
+模型加载在后台线程中完成；控制循环只在后台加载成功后快速替换 `self.normal`、`self.withoutarm` 这类模型属性，以降低 actuator 发布延迟。
 
 ### 状态代码
 

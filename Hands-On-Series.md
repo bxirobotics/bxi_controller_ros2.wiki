@@ -21,6 +21,7 @@ SinWaveState
 - 自定义遥控器 driver。
 - 复杂组合键。
 - 发布保护。
+- IsaacLab 模型 sim2real。
 
 最终目标不是只会写一个 `sin()`，而是学会这套框架的完整扩展方式。
 
@@ -48,8 +49,7 @@ SinWaveState
 你会写工程代码：
 
 - 把 `.npz` / `.onnx` 放进 `data/`。
-- 在 launch 的 `npz_file_dict` / `onnx_file_dict` 增加 key。
-- 在 `BxiExample` 中实例化 policy。
+- 在 `BxiExample.load_models()` 中用 `model_file()` 声明模型路径并实例化 policy。
 - 直接在 `robot_states.py` 里写 `WaveMotionState`。
 - 实现模型预热、第一帧、速度输入、播放结束、暂停 action。
 - 把 `model_keys` 写进发布保护。
@@ -124,6 +124,20 @@ SinWaveState
 - 状态机导出图。
 - 发布保护删除内部状态。
 
+### 第 8 课：IsaacLab 模型从仿真到真机
+
+页面：[手把手 8：IsaacLab 模型从仿真到真机](Hands-On-Sim2Real)
+
+你会按真实上机顺序走完整流程：
+
+- 在 `BxiExample.load_models()` 里新增类似 `self.withoutarm` 的 IsaacLab 推理器。
+- 在 `robot_states.py` 里写一个状态调用这个推理器。
+- 在 `elf3_state_machine.yaml` 里注册新状态、事件和速度配置。
+- 在 `xbox_default.yaml` 里绑定测试按键。
+- 先用 `example_demo.launch.py` 仿真验证。
+- 再用 `example_demo_hw.launch.py` 真机低风险验证。
+- 补发布保护。
+
 ## 读完后应该达到的能力
 
 你应该能独立完成：
@@ -136,6 +150,7 @@ SinWaveState
   -> 写自定义过渡行为
   -> 使用双状态运行混合过渡
   -> 接入新遥控器协议
+  -> 完成 IsaacLab 模型 sim2real 验证
   -> 调试状态机信息
   -> 发布时删除高危动作
 ```

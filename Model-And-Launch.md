@@ -67,8 +67,8 @@ src/bxi_example_py_elf3/bxi_example_py_elf3/bxi_example_demo.py
 `load_models()` 中直接声明：
 
 ```python
-self.noarm: HumanoidGaitPolicyLite = HumanoidGaitPolicyLite(
-    model_file("arm8.onnx")
+self.withoutarm: HumanoidGaitPolicyLiteIsaaclab = HumanoidGaitPolicyLiteIsaaclab(
+    model_file("isaaclab_model/withoutarm.onnx")
 )
 ```
 
@@ -77,8 +77,8 @@ self.noarm: HumanoidGaitPolicyLite = HumanoidGaitPolicyLite(
 如果要换模型，直接改这里：
 
 ```python
-self.noarm: HumanoidGaitPolicyLite = HumanoidGaitPolicyLite(
-    model_file("new_arm8.onnx")
+self.withoutarm: HumanoidGaitPolicyLiteIsaaclab = HumanoidGaitPolicyLiteIsaaclab(
+    model_file("isaaclab_model/new_withoutarm.onnx")
 )
 ```
 

@@ -30,8 +30,6 @@ src/bxi_example_py_elf3/data/wave_motion.onnx
 修改文件：
 
 ```text
-src/bxi_example_py_elf3/launch/example_demo.launch.py
-src/bxi_example_py_elf3/launch/example_demo_hw.launch.py
 src/bxi_example_py_elf3/bxi_example_py_elf3/bxi_example_demo.py
 src/bxi_example_py_elf3/bxi_example_py_elf3/robot_states.py
 src/bxi_example_py_elf3/config/elf3_state_machine.yaml
@@ -55,53 +53,7 @@ src/bxi_example_py_elf3/data/wave_motion.onnx
 
 `data/` 目录里的文件会被当前 package 安装逻辑自动安装到 `share/bxi_example_py_elf3/data`，所以这里不需要改 `setup.py`。
 
-## 2. 在 launch 中声明模型 key
-
-打开：
-
-```text
-src/bxi_example_py_elf3/launch/example_demo.launch.py
-src/bxi_example_py_elf3/launch/example_demo_hw.launch.py
-```
-
-两个文件都要改。一个是仿真，一个是硬件。
-
-在 `npz_file_dict` 添加：
-
-```python
-npz_file_dict = {
-    "recover": "data/recover.npz",
-    "dance": "data/dance.npz",
-    "back_flip": "data/back_flip.npz",
-    "forward_flip": "data/forward_flip.npz",
-    "wave_motion": "data/wave_motion.npz",
-}
-```
-
-在 `onnx_file_dict` 添加：
-
-```python
-onnx_file_dict = {
-    "normal": "data/amp_terrain.onnx",
-    "recover": "data/recover.onnx",
-    "dance": "data/dance.onnx",
-    "amp_run": "data/amp_run.onnx",
-    "normal_run": "data/model_normal.onnx",
-    "back_flip": "data/back_flip.onnx",
-    "forward_flip": "data/forward_flip.onnx",
-    "noarm": "data/arm8.onnx",
-    "wave_motion": "data/wave_motion.onnx",
-}
-```
-
-launch 会把相对路径转成 package share 下的绝对路径，然后通过 ROS 参数传给 `BxiExample`：
-
-```python
-{"/npz_file_dict": json.dumps(npz_file_dict)}
-{"/onnx_file_dict": json.dumps(onnx_file_dict)}
-```
-
-## 3. 在 BxiExample 里加载 policy
+## 2. 在 BxiExample 里声明模型路径并加载 policy
 
 打开：
 
@@ -109,18 +61,20 @@ launch 会把相对路径转成 package share 下的绝对路径，然后通过 
 src/bxi_example_py_elf3/bxi_example_py_elf3/bxi_example_demo.py
 ```
 
-找到模型加载区域，例如：
+找到 `load_models()`。当前工程不再通过 launch 的 `npz_file_dict` / `onnx_file_dict` 传模型路径，而是在 `load_models()` 里用 `model_file()` 直接声明：
 
 ```python
-self.dance = DanceMotionPolicy(self.npz_file_dict["dance"], self.onnx_file_dict["dance"])
+self.withoutarm: HumanoidGaitPolicyLiteIsaaclab = HumanoidGaitPolicyLiteIsaaclab(
+    model_file("isaaclab_model/withoutarm.onnx")
+)
 ```
 
 添加：
 
 ```python
 self.wave_motion = DanceMotionPolicyGravityIsaaclab(
-    self.npz_file_dict["wave_motion"],
-    self.onnx_file_dict["wave_motion"],
+    model_file("wave_motion.npz"),
+    model_file("wave_motion.onnx"),
     start_frame=0,
 )
 ```
@@ -136,15 +90,15 @@ self.wave_motion = DanceMotionPolicyGravityIsaaclab(
 
 ```python
 self.wave_motion = DanceMotionPolicy(
-    self.npz_file_dict["wave_motion"],
-    self.onnx_file_dict["wave_motion"],
+    model_file("wave_motion.npz"),
+    model_file("wave_motion.onnx"),
     start_frame=0,
 )
 ```
 
 状态类里只要按该 policy 的实际字段取 `kp/kd` 即可。
 
-## 4. 在 robot_states.py 里添加 WaveMotionState
+## 3. 在 robot_states.py 里添加 WaveMotionState
 
 打开：
 
@@ -342,7 +296,7 @@ def _selector_callback(self, msg: String) -> None:
 from std_msgs.msg import String
 ```
 
-## 5. 在状态机中注册状态
+## 4. 在状态机中注册状态
 
 打开：
 
@@ -354,9 +308,9 @@ src/bxi_example_py_elf3/config/elf3_state_machine.yaml
 
 ```yaml
 remote_events:
-  wave_motion:
+  wave_motion_event:
     slot: btn_10
-    value: 6
+    value: 7
 ```
 
 在 `normal` 中添加入口：
@@ -366,7 +320,7 @@ states:
   normal:
     transitions:
       on_event:
-        wave_motion:
+        wave_motion_event:
           to: wave_motion
           transition: first_frame_switch
 ```
@@ -381,11 +335,11 @@ states:
       reset_on_finish: true
     transitions:
       on_event:
-        normal:
+        normal_event:
           to: normal
           transition: first_frame_switch
-        zero_torque: zero_torque
-        toggle_dance_pause:
+        zero_torque_event: zero_torque
+        toggle_dance_pause_event:
           action: toggle_motion_pause
 ```
 
@@ -395,7 +349,7 @@ states:
 - `params.policy_attr: wave_motion` 表示状态会访问 `ctx.wave_motion`。
 - `ctx.wave_motion` 来自上一节在 `BxiExample` 里添加的 `self.wave_motion = ...`。
 
-## 6. 绑定遥控器入口
+## 5. 绑定遥控器入口
 
 打开：
 
@@ -416,28 +370,28 @@ control：
 
 ```yaml
 controls:
-  keyboard.wave_motion: {type: bool, source: keyboard.wave_motion}
+  keyboard.wave_motion_event: {type: bool, source: keyboard.wave_motion}
 ```
 
 output：
 
 ```yaml
 outputs:
-  edge:
-    - output: btn_10=6
-      when: [keyboard.wave_motion]
+  level:
+    - output: btn_10=7
+      when: [keyboard.wave_motion_event]
 ```
 
 现在按键盘 `v` 会触发：
 
 ```text
 keyboard.wave_motion
-  -> btn_10=6
-  -> remote_events.wave_motion
+  -> btn_10=7
+  -> remote_events.wave_motion_event
   -> normal 切到 wave_motion
 ```
 
-## 7. 编译并验证
+## 6. 编译并验证
 
 编译：
 
@@ -473,7 +427,7 @@ ros2 topic echo /simulation/state_machine_info
 
 ```json
 {
-  "events": ["wave_motion"],
+  "events": ["wave_motion_event"],
   "current": {
     "name": "wave_motion"
   }
@@ -488,7 +442,7 @@ ros2 launch bxi_example_py_elf3 example_demo_hw.launch.py
 
 硬件验证前必须先在仿真里确认动作安全。
 
-## 8. 加入发布保护
+## 7. 加入发布保护
 
 如果这个动作是内部动作，打开：
 
@@ -511,9 +465,8 @@ protected_states:
 
 `model_keys: [wave_motion]` 会影响：
 
-- launch 中的 `npz_file_dict["wave_motion"]`。
-- launch 中的 `onnx_file_dict["wave_motion"]`。
 - `bxi_example_demo.py` 中的 `self.wave_motion = ...` 初始化代码块。
+- 发布保护脚本删除状态时能同时删除该模型对象引用。
 
 如果多个受保护状态共用一个基类或辅助类，可以把 `behavior` 写成数组：
 
@@ -525,12 +478,12 @@ behavior:
 
 但入门阶段一般只写当前状态类即可。
 
-## 9. 常见问题
+## 8. 常见问题
 
 启动时报 `KeyError: 'wave_motion'`：
 
-- launch 的 `npz_file_dict` / `onnx_file_dict` 没有加 key。
-- 仿真 launch 加了，硬件 launch 没加，或反过来。
+- `BxiExample.load_models()` 没有添加 `self.wave_motion`。
+- `params.policy_attr` 写的名字和 `self.wave_motion` 不一致。
 - 没重新 `colcon build`。
 
 状态找不到 `WaveMotionState`：
@@ -550,18 +503,18 @@ behavior:
 - 检查 `policy.timestep` 是否递增。
 - 检查 `self.playing` 是否被 action 暂停。
 
-## 10. 本课检查清单
+## 9. 本课检查清单
 
 ```text
 1. data/wave_motion.npz 和 data/wave_motion.onnx 存在。
-2. example_demo.launch.py 和 example_demo_hw.launch.py 都添加 model key。
-3. BxiExample 加载 self.wave_motion。
+2. BxiExample.load_models() 加载 self.wave_motion。
+3. self.wave_motion 使用 model_file() 解析模型路径。
 4. WaveMotionState 直接写在 robot_states.py 里。
 5. 没有新建 states/ 文件夹。
 6. 没有修改 setup.py。
-7. elf3_state_machine.yaml 有 remote_events.wave_motion。
+7. elf3_state_machine.yaml 有 remote_events.wave_motion_event。
 8. normal 能切到 wave_motion。
-9. xbox_default.yaml 或自定义遥控器配置能输出 btn_10=6。
+9. xbox_default.yaml 或自定义遥控器配置能输出 btn_10=7。
 10. /simulation/state_machine_info 能看到 wave_motion。
 11. 如果是内部动作，release_protection.yaml 写了 model_keys 和 files。
 ```

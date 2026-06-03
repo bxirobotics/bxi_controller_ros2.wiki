@@ -359,11 +359,13 @@ src/bxi_example_py_elf3/bxi_example_py_elf3/bxi_example_demo.py
 ```text
 load_files()
   -> 读取 topic_prefix
-  -> 读取 npz_file_dict / onnx_file_dict
   -> 读取 state_machine_config
   -> 读取 state_machine_info 参数
+  -> 读取 hot_reload 参数
 
-加载模型
+load_models()
+  -> 用 model_file() 解析 data/ 下的模型路径
+  -> 实例化 normal / recover / dance / withoutarm 等 policy
 init_pub_sub()
 utils/robot_state_builder.py -> build_robot_states()
 bind_robot_states()
