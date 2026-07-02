@@ -254,7 +254,9 @@ states:
 示例：
 
 ```python
-def get_motor_frame(self, ctx: BxiExample, dt: float) -> Optional[MotorFrame]:
+def get_motor_frame(
+    self, ctx: BxiExample, dt: float, on_translation: bool
+) -> Optional[MotorFrame]:
     cmd_vel = self.get_cmd_vel(ctx)
     qpos, _ = ctx.normal.inference_step(
         ctx.current_q,

@@ -86,17 +86,7 @@ self.wave_motion = DanceMotionPolicyGravityIsaaclab(
 - 它有 `timestep`、`start_frame`、`end_frame`。
 - 它有 `inference_step()`、`target_dof_pos`、`kps`、`kds`。
 
-如果你的模型和 `DanceMotionPolicy` 更匹配，也可以换成：
-
-```python
-self.wave_motion = DanceMotionPolicy(
-    model_file("wave_motion.npz"),
-    model_file("wave_motion.onnx"),
-    start_frame=0,
-)
-```
-
-状态类里只要按该 policy 的实际字段取 `kp/kd` 即可。
+如果你的模型使用其他已有推理类，也可以替换这里的 policy 类型；状态类里要按该 policy 的实际接口取 `target_dof_pos`、`kp/kd`、播放帧和结束帧。
 
 ## 3. 在 robot_states.py 里添加 WaveMotionState
 
@@ -141,7 +131,6 @@ class WaveMotionState(RobotControlState):
         ctx.preheat_model(policy)
 
     def on_enter(self, ctx: BxiExample) -> None:
-        self.reset_loop(ctx)
         self.playing = True
         policy = self._policy(ctx)
         policy.timestep = policy.start_frame
@@ -157,7 +146,9 @@ class WaveMotionState(RobotControlState):
             return None
         return self._motor_frame(qpos, policy.kps, policy.kds)
 
-    def get_motor_frame(self, ctx: BxiExample, dt: float) -> Optional[MotorFrame]:
+    def get_motor_frame(
+        self, ctx: BxiExample, dt: float, on_translation: bool
+    ) -> Optional[MotorFrame]:
         policy = self._policy(ctx)
         if policy.timestep > policy.end_frame:
             return None
@@ -169,8 +160,8 @@ class WaveMotionState(RobotControlState):
             ctx.current_omega,
         )
 
-        if self.playing:
-            policy.timestep += 1
+        if self.playing and not on_translation:
+            policy.timestep += 50 * dt
 
         return self._motor_frame(qpos, policy.kps, policy.kds)
 
@@ -190,7 +181,7 @@ class WaveMotionState(RobotControlState):
             )
             return
 
-        frame = self.get_motor_frame(ctx, dt)
+        frame = self.get_motor_frame(ctx, dt, False)
         if frame is not None:
             ctx.set_motor_target(*frame)
 
@@ -210,7 +201,7 @@ class WaveMotionState(RobotControlState):
 - `on_prepare_enter()` 预热模型。
 - `on_enter()` 重置 timestep。
 - `get_first_frame()` 给过渡态使用。
-- `get_motor_frame()` 只负责计算电机帧。
+- `get_motor_frame()` 只负责计算电机帧；`on_translation=True` 表示过渡采样中，通常不要推进播放帧。
 - `on_update()` 做安全检查、播放结束检查和输出。
 - `on_action()` 支持暂停。
 
@@ -234,7 +225,9 @@ def on_prepare_enter(
         cmd_vel=self.get_cmd_vel(ctx),
     )
 
-def get_motor_frame(self, ctx: BxiExample, dt: float) -> Optional[MotorFrame]:
+def get_motor_frame(
+    self, ctx: BxiExample, dt: float, on_translation: bool
+) -> Optional[MotorFrame]:
     policy = self._policy(ctx)
     cmd_vel = self.get_cmd_vel(ctx)
     qpos = policy.inference_step(
@@ -309,8 +302,8 @@ src/bxi_example_py_elf3/config/elf3_state_machine.yaml
 ```yaml
 remote_events:
   wave_motion_event:
-    slot: btn_10
-    value: 7
+    slot: <unused_motion_command_slot>
+    value: <unused_value>
 ```
 
 在 `normal` 中添加入口：
@@ -378,7 +371,7 @@ output：
 ```yaml
 outputs:
   level:
-    - output: btn_10=7
+    - output: <unused_motion_command_slot>=<unused_value>
       when: [keyboard.wave_motion_event]
 ```
 
@@ -386,7 +379,7 @@ outputs:
 
 ```text
 keyboard.wave_motion
-  -> btn_10=7
+  -> <unused_motion_command_slot>=<unused_value>
   -> remote_events.wave_motion_event
   -> normal 切到 wave_motion
 ```
@@ -461,17 +454,17 @@ protected_states:
       - ../data/<model_or_motion_file>
 ```
 
-`model_keys: [wave_motion]` 会影响：
+`model_keys: [<model_member_name>]` 会影响：
 
-- `bxi_example_demo.py` 中的 `self.wave_motion = ...` 初始化代码块。
+- `bxi_example_demo.py` 中的 `self.<model_member_name> = ...` 初始化代码块。
 - 发布保护脚本删除状态时能同时删除该模型对象引用。
 
 如果多个受保护状态共用一个基类或辅助类，可以把 `behavior` 写成数组：
 
 ```yaml
 behavior:
-  - SomeSharedBaseState
-  - WaveMotionState
+  - <SharedBaseStateClassName>
+  - <StateClassName>
 ```
 
 但入门阶段一般只写当前状态类即可。
@@ -512,7 +505,7 @@ behavior:
 6. 没有修改 setup.py。
 7. elf3_state_machine.yaml 有 remote_events.wave_motion_event。
 8. normal 能切到 wave_motion。
-9. xbox_default.yaml 或自定义遥控器配置能输出 btn_10=7。
+9. xbox_default.yaml 或自定义遥控器配置能输出上面声明的 MotionCommands slot/value。
 10. /simulation/state_machine_info 能看到 wave_motion。
 11. 如果是内部动作，release_protection.yaml 写了 model_keys 和 files。
 ```

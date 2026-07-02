@@ -209,12 +209,12 @@ ctx.set_motor_target(qpos, kp, kd)
 src/bxi_example_py_elf3/config/elf3_state_machine.yaml
 ```
 
-先在 `remote_events` 里加一个事件。当前 `btn_10=1..6` 已经被占用，可以先用 `btn_10=7`：
+先在 `remote_events` 里加一个事件。选择一个当前遥控器配置里还没被其他 event 使用的 MotionCommands slot/value：
 
 ```yaml
   my_walk_event:
-    slot: btn_10
-    value: 7
+    slot: <unused_motion_command_slot>
+    value: <unused_value>
 ```
 
 在 `states.normal.transitions.on_event` 里加入口。第一次验证只建议从 `normal` 进入新模型：
@@ -278,14 +278,14 @@ controls 里加：
 outputs 的 `level:` 里加：
 
 ```yaml
-    - output: btn_10=7
+    - output: <unused_motion_command_slot>=<unused_value>
       when:
         any:
           - [trigger.right_event, button.y_event]
           - [keyboard.my_walk_event]
 ```
 
-这样键盘按 `0`，或手柄按 `右扳机 + Y`，会输出 `btn_10=7`。这个输出会被上一节的 `my_walk_event` 接住。
+这样键盘按 `0`，或手柄按 `右扳机 + Y`，会输出上面声明的 MotionCommands slot/value。这个输出会被上一节的 `my_walk_event` 接住。
 
 ## 6. 先在仿真验证
 
@@ -444,7 +444,7 @@ src/bxi_example_py_elf3/config/release_protection.yaml
 5. states.normal 能通过 my_walk_event 切到 my_walk。
 6. states.my_walk 的 behavior 是 MyWalkState。
 7. states.my_walk.params.policy_attr 是 my_walk。
-8. remote_controller/config/xbox_default.yaml 能输出 btn_10=7。
+8. remote_controller/config/xbox_default.yaml 能输出上面声明的 MotionCommands slot/value。
 9. colcon build 后 install/ 里能找到模型文件。
 10. 仿真 /simulation/state_machine_info 能看到 current.name = my_walk。
 11. 真机仍然从 zero_torque 启动。

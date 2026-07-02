@@ -573,7 +573,7 @@ alpha = enter_progress
 motor = lerp(from_frame, to_frame, alpha)
 ```
 
-`RobotControlState.get_transition_frame()` 默认调用 `get_motor_frame(ctx, ctx.dt)`。节点不参与采样逻辑，`BxiExample` 只负责发送最终的 `motor_target`。
+`RobotControlState.get_transition_frame()` 默认调用 `get_motor_frame(ctx, ctx.dt, True)`。节点不参与采样逻辑，`BxiExample` 只负责发送最终的 `motor_target`。
 
 ## 20. action 解析
 

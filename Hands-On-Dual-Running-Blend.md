@@ -15,7 +15,9 @@
 双状态混合依赖状态提供一个纯计算接口：
 
 ```python
-def get_motor_frame(self, ctx: BxiExample, dt: float) -> Optional[MotorFrame]:
+def get_motor_frame(
+    self, ctx: BxiExample, dt: float, on_translation: bool
+) -> Optional[MotorFrame]:
     ...
     return self._motor_frame(qpos, kp, kd)
 ```
@@ -23,17 +25,21 @@ def get_motor_frame(self, ctx: BxiExample, dt: float) -> Optional[MotorFrame]:
 例如 `SinWaveState` 不要把所有逻辑都塞进 `on_update()`，而是先这样拆：
 
 ```python
-def get_motor_frame(self, ctx: BxiExample, dt: float) -> Optional[MotorFrame]:
+def get_motor_frame(
+    self, ctx: BxiExample, dt: float, on_translation: bool
+) -> Optional[MotorFrame]:
     self.elapsed += dt
 
     qpos = ctx.joint_nominal_pos.copy()
-    qpos[self.joint] += math.sin(self.elapsed * self.speed) * self.amplitude
+    qpos[self.joint] += self.amplitude * math.sin(
+        2.0 * math.pi * self.frequency * self.elapsed
+    )
 
     return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
 
 
 def on_update(self, ctx: BxiExample, dt: float) -> None:
-    frame = self.get_motor_frame(ctx, dt)
+    frame = self.get_motor_frame(ctx, dt, False)
     if frame is not None:
         ctx.set_motor_target(*frame)
 ```
@@ -125,7 +131,7 @@ ctx.set_motor_target(qpos, kp, kd)
 `RobotControlState.get_transition_frame()` 默认调用：
 
 ```python
-get_motor_frame(ctx, ctx.dt)
+get_motor_frame(ctx, ctx.dt, True)
 ```
 
 所以大多数状态只需要实现 `get_motor_frame()`。
@@ -198,7 +204,9 @@ def get_transition_frame(
     transition: TransitionProfile,
 ) -> Optional[MotorFrame]:
     qpos = ctx.joint_nominal_pos.copy()
-    qpos[self.joint] += math.sin(self.elapsed * self.speed) * self.amplitude
+    qpos[self.joint] += self.amplitude * math.sin(
+        2.0 * math.pi * self.frequency * self.elapsed
+    )
     return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
 ```
 
@@ -215,7 +223,9 @@ def get_transition_frame(self, ctx, role, transition):
         self.elapsed += ctx.dt
 
     qpos = ctx.joint_nominal_pos.copy()
-    qpos[self.joint] += math.sin(self.elapsed * self.speed) * self.amplitude
+    qpos[self.joint] += self.amplitude * math.sin(
+        2.0 * math.pi * self.frequency * self.elapsed
+    )
     return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
 ```
 

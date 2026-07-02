@@ -54,7 +54,6 @@ class SinWaveState(RobotControlState):
         self.base_qpos: Optional[np.ndarray] = None
 
     def on_enter(self, ctx: BxiExample) -> None:
-        self.reset_loop(ctx)
         self.elapsed = 0.0
         self.base_qpos = ctx.joint_nominal_pos.copy()
 
@@ -62,7 +61,9 @@ class SinWaveState(RobotControlState):
         qpos = ctx.joint_nominal_pos.copy()
         return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
 
-    def get_motor_frame(self, ctx: BxiExample, dt: float) -> Optional[MotorFrame]:
+    def get_motor_frame(
+        self, ctx: BxiExample, dt: float, on_translation: bool
+    ) -> Optional[MotorFrame]:
         if self.base_qpos is None:
             self.base_qpos = ctx.joint_nominal_pos.copy()
 
@@ -466,7 +467,9 @@ states:
 代码示例：
 
 ```python
-def get_motor_frame(self, ctx: BxiExample, dt: float) -> Optional[MotorFrame]:
+def get_motor_frame(
+    self, ctx: BxiExample, dt: float, on_translation: bool
+) -> Optional[MotorFrame]:
     cmd_vel = self.get_cmd_vel(ctx)
     qpos, _ = ctx.normal.inference_step(
         ctx.current_q,
@@ -520,7 +523,6 @@ def on_prepare_enter(self, ctx: BxiExample, from_state, transition) -> None:
     )
 
 def on_enter(self, ctx: BxiExample) -> None:
-    self.reset_loop(ctx)
     ctx.my_policy.timestep = ctx.my_policy.start_frame
 
 def get_first_frame(self, ctx: BxiExample) -> Optional[MotorFrame]:
@@ -530,7 +532,9 @@ def get_first_frame(self, ctx: BxiExample) -> Optional[MotorFrame]:
         ctx.my_policy.kds,
     )
 
-def get_motor_frame(self, ctx: BxiExample, dt: float) -> Optional[MotorFrame]:
+def get_motor_frame(
+    self, ctx: BxiExample, dt: float, on_translation: bool
+) -> Optional[MotorFrame]:
     cmd_vel = self.get_cmd_vel(ctx)
     qpos = ctx.my_policy.inference_step(..., cmd_vel)
     return self._motor_frame(qpos, ctx.my_policy.kps, ctx.my_policy.kds)

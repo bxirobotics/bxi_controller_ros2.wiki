@@ -87,7 +87,7 @@ get_transition_frame(ctx, role, transition)
 `RobotControlState` 的默认实现会调用：
 
 ```python
-get_motor_frame(ctx, ctx.dt)
+get_motor_frame(ctx, ctx.dt, True)
 ```
 
 所以推荐把“计算一帧电机目标”的代码放进 `get_motor_frame()`，让 `on_update()` 和 `dual_running_blend` 共用。`get_motor_frame()` 和 `get_transition_frame()` 只返回 `(qpos, kp, kd)`，不要调用 `ctx.set_motor_target()`，也不要请求切状态。

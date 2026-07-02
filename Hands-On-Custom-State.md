@@ -88,7 +88,6 @@ class SinWaveState(RobotControlState):
         self.base_qpos: Optional[np.ndarray] = None
 
     def on_enter(self, ctx: BxiExample) -> None:
-        self.reset_loop(ctx)
         self.elapsed = 0.0
         self.base_qpos = ctx.joint_nominal_pos.copy()
 
@@ -96,7 +95,9 @@ class SinWaveState(RobotControlState):
         qpos = ctx.joint_nominal_pos.copy()
         return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
 
-    def get_motor_frame(self, ctx: BxiExample, dt: float) -> Optional[MotorFrame]:
+    def get_motor_frame(
+        self, ctx: BxiExample, dt: float, on_translation: bool
+    ) -> Optional[MotorFrame]:
         if self.base_qpos is None:
             self.base_qpos = ctx.joint_nominal_pos.copy()
 
@@ -335,7 +336,7 @@ def __init__(
 
 ```python
 def on_update(self, ctx: BxiExample, dt: float) -> None:
-    frame = self.get_motor_frame(ctx, dt)
+    frame = self.get_motor_frame(ctx, dt, False)
     if frame is not None:
         ctx.set_motor_target(*frame)
 
@@ -426,7 +427,7 @@ def on_update(self, ctx: BxiExample, dt: float) -> None:
         ctx.request_state("zero_torque", trigger="safety")
         return
 
-    frame = self.get_motor_frame(ctx, dt)
+    frame = self.get_motor_frame(ctx, dt, False)
     if frame is not None:
         ctx.set_motor_target(*frame)
 
@@ -471,7 +472,6 @@ class SinWaveState(RobotControlState):
         self.base_qpos: Optional[np.ndarray] = None
 
     def on_enter(self, ctx: BxiExample) -> None:
-        self.reset_loop(ctx)
         self.elapsed = 0.0
         self.playing = True
         self.base_qpos = ctx.joint_nominal_pos.copy()
@@ -480,7 +480,9 @@ class SinWaveState(RobotControlState):
         qpos = ctx.joint_nominal_pos.copy()
         return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
 
-    def get_motor_frame(self, ctx: BxiExample, dt: float) -> Optional[MotorFrame]:
+    def get_motor_frame(
+        self, ctx: BxiExample, dt: float, on_translation: bool
+    ) -> Optional[MotorFrame]:
         if self.base_qpos is None:
             self.base_qpos = ctx.joint_nominal_pos.copy()
 
@@ -498,7 +500,7 @@ class SinWaveState(RobotControlState):
             ctx.request_state("zero_torque", trigger="safety")
             return
 
-        frame = self.get_motor_frame(ctx, dt)
+        frame = self.get_motor_frame(ctx, dt, False)
         if frame is not None:
             ctx.set_motor_target(*frame)
 

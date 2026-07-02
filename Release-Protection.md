@@ -121,8 +121,8 @@ model_keys: [<model_member_name>]
 
 例如：
 
-```python
-self.<model_member_name> = SomePolicy(
+```text
+self.<model_member_name> = <ActualPolicyClass>(
     model_file("<relative_model_or_motion_file>"),
 )
 ```
