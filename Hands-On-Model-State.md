@@ -454,13 +454,11 @@ src/bxi_example_py_elf3/config/release_protection.yaml
 
 ```yaml
 protected_states:
-  wave_motion:
-    behavior: WaveMotionState
-    events: [wave_motion]
-    model_keys: [wave_motion]
+  <state_name>:
+    behavior: <StateClassName>
+    model_keys: [<model_member_name>]
     files:
-      - ../data/wave_motion.npz
-      - ../data/wave_motion.onnx
+      - ../data/<model_or_motion_file>
 ```
 
 `model_keys: [wave_motion]` 会影响：

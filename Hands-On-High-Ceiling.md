@@ -277,9 +277,8 @@ ros2 topic echo /simulation/state_machine_info
 
 ```yaml
 protected_states:
-  sin_wave:
-    behavior: SinWaveState
-    events: [sin_wave]
+  <state_name>:
+    behavior: <StateClassName>
     model_keys: []
     files: []
 ```
@@ -287,7 +286,7 @@ protected_states:
 如果状态已经拆到独立文件，未来可以增强脚本直接删文件。当前清单仍然能表达：
 
 - 删除状态。
-- 删除 event。
+- 自动删除只服务该状态的 event 和遥控器入口。
 - 删除引用 event 的遥控器 binding。
 - 删除 behavior class。
 

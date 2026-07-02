@@ -92,6 +92,7 @@ self.withoutarm: HumanoidGaitPolicyLiteIsaaclab = HumanoidGaitPolicyLiteIsaaclab
 - 调整 `topic_prefix`。
 - 调整 `state_machine_config`。
 - 调整 `/hot_reload` 默认值。
+- 调整硬件启动时需要附带的底层节点或辅助节点。
 
 改 `bxi_example_demo.py`：
 
@@ -111,6 +112,11 @@ self.withoutarm: HumanoidGaitPolicyLiteIsaaclab = HumanoidGaitPolicyLiteIsaaclab
 - 绑定按键。
 - 改组合键。
 - 改输出到哪个 `btn_N=value`。
+- 调整 `system.*` 动作，让遥控器触发启动、停止或其他运维命令。
+
+硬件入口通常还会包含单实例保护，避免同一个硬件控制链被重复启动。如果启动时报已有实例在运行，先通过停止动作或手动清理已有进程，再重新启动。
+
+遥控器的 system action 可以同时编排主控制节点和辅助节点。文档不要依赖某条具体命令；实际部署以 `src/remote_controller/config/xbox_default.yaml` 中的 `system`、`system_mutexes` 和 `system_reset_motion_after` 为准。
 
 ## 5. 模型对象命名规范
 

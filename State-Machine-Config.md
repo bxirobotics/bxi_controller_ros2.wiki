@@ -44,6 +44,11 @@ speed_profiles:
 
 states:
   normal:
+    manifest:
+      label: 常规模式
+      index: 0
+      group: Base
+      icon: directions_walk
     behavior: NormalState
 ```
 
@@ -268,6 +273,13 @@ def get_motor_frame(self, ctx: BxiExample, dt: float) -> Optional[MotorFrame]:
 ```yaml
 states:
   sin_wave:
+    manifest:
+      label: 正弦测试
+      index: 20
+      group: Debug
+      icon: waves
+      confirm: false
+      confirm_message: ""
     behavior: SinWaveState
     params:
       joint: 22
@@ -293,10 +305,22 @@ states:
 
 - `behavior`：Python 状态类名。
 - `id`：可选状态 id。通常不写，由框架自动分配。
+- `manifest`：状态展示元数据，会出现在 `state_machine_info.graph.states` 中，供调试界面或外部工具展示。
 - `params`：传给状态类构造函数的参数。
 - `speed_profile`：引用速度 profile；状态调用 `self.get_cmd_vel(ctx)` 时生效。
 - `transitions.on_event`：事件触发的转移或 action。
 - `transitions.after`：进入状态一段时间后的自动转移或 action。
+
+`manifest` 常用字段：
+
+- `label`：展示名称。
+- `index`：展示排序。
+- `group`：展示分组。
+- `icon`：展示图标名。
+- `confirm`：外部控制界面是否应二次确认。
+- `confirm_message`：确认提示文案。
+
+这些字段不参与状态机切换决策；状态机只透传它们。
 
 ## 8. on_event 写法
 

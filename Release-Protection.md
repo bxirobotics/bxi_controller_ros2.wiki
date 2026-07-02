@@ -18,23 +18,12 @@ tools/sanitize_release.py
 
 ```yaml
 protected_states:
-  back_flip:
+  <state_name>:
     behavior:
-      - FlipState
-      - BackFlipState
-    model_keys: [back_flip]
+      - <StateClassName>
+    model_keys: [<model_member_name>]
     files:
-      - ../data/back_flip.npz
-      - ../data/back_flip.onnx
-
-  forward_flip:
-    behavior:
-      - FlipState
-      - ForwardFlipState
-    model_keys: [forward_flip]
-    files:
-      - ../data/forward_flip.npz
-      - ../data/forward_flip.onnx
+      - ../data/<model_or_motion_file>
 ```
 
 ## 2. protected_states.<state>
@@ -45,8 +34,8 @@ protected_states:
 
 ```yaml
 states:
-  back_flip:
-    behavior: BackFlipState
+  <state_name>:
+    behavior: <StateClassName>
 ```
 
 如果该状态因为公开状态依赖而不能安全删除，脚本会输出 warning，并尽量保留相关引用，不直接中断。
@@ -56,15 +45,15 @@ states:
 可以写字符串：
 
 ```yaml
-behavior: BackFlipState
+behavior: <StateClassName>
 ```
 
 也可以写数组：
 
 ```yaml
 behavior:
-  - FlipState
-  - BackFlipState
+  - <BaseStateClassName>
+  - <StateClassName>
 ```
 
 影响：
@@ -73,31 +62,31 @@ behavior:
 - 加入 self-check token 检查。
 - 只有当对应状态确实被删除时才删除 behavior。
 
-数组适合有基类或辅助类的状态。例如 `BackFlipState` 和 `ForwardFlipState` 共享 `FlipState`，可以都写上 `FlipState`。脚本会避免误删仍被公开状态引用的类。
+数组适合有基类或辅助类的状态。脚本会避免误删仍被公开状态引用的类。
 
 `behaviors` 和 `behavior` 等价：
 
 ```yaml
 behaviors:
-  - FlipState
-  - BackFlipState
+  - <BaseStateClassName>
+  - <StateClassName>
 ```
 
 ## 4. 状态机事件
 
 不需要在 `release_protection.yaml` 里声明事件。
 
-脚本会从状态机配置的 `states.*.transitions.on_event` 自动推导和被删除状态相关的 event。例如公开状态里有：
+脚本会从状态机配置的 `states.*.transitions.on_event` 自动推导和被删除状态相关的 event。例如公开状态里有一个事件进入受保护状态：
 
 ```yaml
-normal:
+<public_state>:
   transitions:
     on_event:
-      back_flip_event:
-        to: back_flip
+      <event_name>:
+        to: <state_name>
 ```
 
-删除 `back_flip` 状态时，脚本会自动识别 `back_flip_event`。
+删除受保护状态时，脚本会自动识别相关 event。
 
 影响状态机配置：
 
@@ -107,7 +96,7 @@ normal:
 
 影响遥控器配置：
 
-- 脚本从 `remote_events.<event>` 推导底层输出，例如 `btn_10=1`。
+- 脚本从 `remote_events.<event>` 推导底层输出。
 - 如果这个输出只服务受保护 event，从 `xbox_default.yaml` 的 `outputs.level` / `outputs.edge` 删除对应 binding。
 - 删除 binding 后，如果相关 controls 和 sources 没有被公开功能引用，也可以继续清理。
 
@@ -120,7 +109,7 @@ normal:
 ## 5. model_keys
 
 ```yaml
-model_keys: [back_flip]
+model_keys: [<model_member_name>]
 ```
 
 影响：
@@ -133,10 +122,8 @@ model_keys: [back_flip]
 例如：
 
 ```python
-self.back_flip = DanceMotionPolicyGravityIsaaclab(
-    self.data_file("back_flip.npz"),
-    self.data_file("back_flip.onnx"),
-    start_frame=40,
+self.<model_member_name> = SomePolicy(
+    model_file("<relative_model_or_motion_file>"),
 )
 ```
 
@@ -152,8 +139,7 @@ self.<model_key> =
 
 ```yaml
 files:
-  - ../data/back_flip.npz
-  - ../data/back_flip.onnx
+  - ../data/<model_or_motion_file>
 ```
 
 影响：
@@ -251,7 +237,7 @@ src/bxi_example_py_elf3/config/release_protection.yaml
 ## 12. 检查公开树
 
 ```bash
-rg "BackFlipState|ForwardFlipState|back_flip|forward_flip" dist/public_release
+rg "<StateClassName>|<state_name>|<model_member_name>" dist/public_release
 ```
 
 如果使用 `--self-check`，脚本会自动做类似扫描。

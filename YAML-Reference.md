@@ -366,12 +366,12 @@ switch.mode:
 ### 4.6 expr 派生 bool control
 
 ```yaml
-command.flip:
+command.action:
   type: bool
   expr:
     any:
       - [trigger.left, button.west]
-      - [keyboard.back_flip]
+      - [keyboard.action]
 ```
 
 限制：
@@ -564,8 +564,8 @@ edge:
 ```yaml
 system:
   start:
-    - "mkdir -p /var/log/bxi_log"
-    - "ros2 launch bxi_example_py_elf3 example_demo_hw.launch.py > /var/log/bxi_log/elf.log 2>&1 &"
+    - "<prepare_log_or_environment_command>"
+    - "<start_robot_stack_command>"
 ```
 
 字段：
@@ -751,6 +751,13 @@ states:
 ```yaml
 sin_wave:
   id: 20
+  manifest:
+    label: 正弦测试
+    index: 20
+    group: Debug
+    icon: waves
+    confirm: false
+    confirm_message: ""
   behavior: SinWaveState
   params: {}
   speed_profile: normal
@@ -763,10 +770,22 @@ sin_wave:
 
 - state 名由 map key 决定。
 - `id`：可选。通常不写，自动分配。
+- `manifest`：可选展示元数据，会透传到 `state_machine_info.graph.states`。
 - `behavior`：Python 类名。
 - `params`：传给状态类构造函数。
 - `speed_profile`：引用 `speed_profiles`；状态调用 `self.get_cmd_vel(ctx)` 时生效。
 - `transitions`：状态转移定义。
+
+`manifest` 支持常用展示字段：
+
+- `label`：展示名称。
+- `index`：排序。
+- `group`：分组。
+- `icon`：图标名。
+- `confirm`：外部控制界面是否应二次确认。
+- `confirm_message`：确认提示。
+
+状态机核心逻辑不会读取这些展示字段。
 
 ## 16. transitions.on_event
 
@@ -837,14 +856,12 @@ transition:
 
 ```yaml
 protected_states:
-  back_flip:
+  <state_name>:
     behavior:
-      - FlipState
-      - BackFlipState
-    events: [back_flip]
-    model_keys: [back_flip]
+      - <StateClassName>
+    model_keys: [<model_member_name>]
     files:
-      - ../data/back_flip.npz
+      - ../data/<model_or_motion_file>
 ```
 
 字段：
@@ -853,8 +870,8 @@ protected_states:
 - `protected_states.<state>`：状态名。
 - `behavior`：要删除的 class，字符串或数组。
 - `behaviors`：`behavior` 的等价复数字段。
-- `events`：要删除的状态机 event。
-- `model_keys`：要从 launch 字典和 demo node 初始化中删除的模型 key。
+- 状态机 event 不需要在清单里声明；脚本会从状态机转移关系自动推导。
+- `model_keys`：要从 demo node 初始化中删除的模型成员名。
 - `files`：额外删除文件。
 - `paths`：覆盖脚本推导路径。
 
@@ -865,7 +882,6 @@ paths:
   state_machine: elf3_state_machine.yaml
   robot_states: ../bxi_example_py_elf3/robot_states.py
   demo_node: ../bxi_example_py_elf3/bxi_example_demo.py
-  launch_glob: ../launch/*.launch.py
 ```
 
 更多发布保护细节看 [发布保护与公开版同步](Release-Protection)。

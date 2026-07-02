@@ -536,7 +536,7 @@ def get_motor_frame(self, ctx: BxiExample, dt: float) -> Optional[MotorFrame]:
     return self._motor_frame(qpos, ctx.my_policy.kps, ctx.my_policy.kds)
 ```
 
-如果需要新增模型对象，修改 `bxi_example_demo.py` 的模型加载，并确认 launch 里有对应模型 key。
+如果需要新增模型对象，在 `bxi_example_demo.py` 的 `load_models()` 中用 `model_file()` 声明并实例化；当前工程不再通过 launch 字典传模型路径。
 
 ## 17. 编译和运行
 

@@ -517,11 +517,11 @@ outputs:
 ```yaml
 system:
   start:
-    - "mkdir -p /var/log/bxi_log"
-    - "ros2 launch bxi_example_py_elf3 example_demo_hw.launch.py > /var/log/bxi_log/elf.log 2>&1 &"
+    - "<prepare_log_or_environment_command>"
+    - "<start_robot_stack_command>"
 
   stop:
-    - "pkill -f example_demo_hw.launch.py"
+    - "<stop_robot_stack_command>"
 ```
 
 互斥锁：
@@ -542,7 +542,7 @@ system_reset_motion_after:
 
 ## 10. 添加一个新按键的最小流程
 
-目标：按键盘 `0` 触发 `btn_10=5`。
+目标：把一个新的键盘或手柄输入映射到一个状态机事件。
 
 1. 在 `sources.keyboard.signals` 添加：
 
@@ -556,10 +556,10 @@ keyboard.sin_wave: {from: keyboard.key, key: "0"}
 keyboard.sin_wave: {type: bool, source: keyboard.sin_wave}
 ```
 
-3. 在 `outputs.edge` 添加：
+3. 在 `outputs.edge` 添加一个 `btn_N=value` 输出：
 
 ```yaml
-- output: btn_10=5
+- output: btn_N=value
   when: [keyboard.sin_wave]
 ```
 

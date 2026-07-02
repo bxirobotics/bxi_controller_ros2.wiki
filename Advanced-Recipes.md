@@ -449,22 +449,20 @@ controls:
 
 ```yaml
 states:
-  back_flip:
-    behavior: BackFlipState
+  <state_name>:
+    behavior: <StateClassName>
 ```
 
 保护清单：
 
 ```yaml
 protected_states:
-  back_flip:
+  <state_name>:
     behavior:
-      - FlipState
-      - BackFlipState
-    events: [back_flip]
-    model_keys: [back_flip]
+      - <StateClassName>
+    model_keys: [<model_member_name>]
     files:
-      - ../data/back_flip.npz
+      - ../data/<model_or_motion_file>
 ```
 
 公开版脚本会删除状态、事件、模型 key、初始化代码和文件。
