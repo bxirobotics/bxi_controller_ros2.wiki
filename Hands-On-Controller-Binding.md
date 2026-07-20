@@ -350,7 +350,7 @@ sources:
   crsf:
     type: crsf
     signals:
-      crsf.mode: {from: crsf.ch5}
+      crsf.mode: {from: crsf.channel.6}
 
 controls:
   switch.mode:

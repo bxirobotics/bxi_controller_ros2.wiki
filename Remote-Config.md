@@ -108,7 +108,8 @@ sources:
 - `device`：设备路径，例如 `/dev/input/js0`。
 - `priority`：候选设备优先级，值越大越优先。
 - `ready_timeout_ms`：启动后等待 driver 进入 `is_ready()` 的最长时间，默认 `1000`。
-- `loss_timeout_ms`：`is_available()` 连续失败多久才判定断连，默认 `300`。
+- `loss_timeout_ms`：普通 driver 的 `is_available()` 连续失败多久才判定断连，默认
+  `300`。CRSF 这类按有效帧新鲜度自行判定的 driver 会声明并直接使用该值。
 - `cooldown_ms`：断连或就绪超时后多久不参与重新选择，默认 `1000`。
 - `signals`：业务 source 声明。
 - `signals.<name>.from`：raw source，例如 `js.axis.3` 或 `js.button.0`。
@@ -165,9 +166,11 @@ escape
 keyboard.sin_wave: {from: keyboard.key, key: "0"}
 ```
 
-## 4. 自定义 driver source
+## 4. CRSF source
 
-如果接 CRSF、SBUS、串口、UDP 或自定义 HID，source 仍然按同一套写：
+`type: crsf` 已内置。它使用 POSIX 串口（默认 `460800, 8N1, 无流控`），
+解析 CRC-8/DVB-S2 正确的 `RC_CHANNELS_PACKED (0x16)` 帧，并输出 16 个
+归一化通道。设备拔出或停止收到有效帧后可自动重开 `/dev/ttyCRSF`。
 
 ```yaml
 sources:
@@ -175,18 +178,31 @@ sources:
     type: crsf
     device: /dev/ttyCRSF
     priority: 100
-    baudrate: 420000
+    baud_rate: 460800
+    ready_timeout_ms: 1000
+    loss_timeout_ms: 300
+    cooldown_ms: 1000
     signals:
-      crsf.roll: {from: crsf.roll}
-      crsf.pitch: {from: crsf.pitch}
-      crsf.throttle: {from: crsf.throttle}
-      crsf.yaw: {from: crsf.yaw}
-      crsf.mode: {from: crsf.mode}
+      crsf.ch1:  {from: crsf.channel.1}
+      crsf.ch2:  {from: crsf.channel.2}
+      crsf.ch3:  {from: crsf.channel.3}
+      # ... 继续声明到 crsf.ch16 / crsf.channel.16
+      crsf.connected: {from: crsf.connected}
 ```
 
-这里 raw source 由你的 `CrsfInputDriver` 产生。YAML 只负责解释这些 raw source。
+- `crsf.channel.1` 到 `crsf.channel.16`：CRSF 原始通道，默认按旧工程的
+  `174..1811` 映射并限制到 `[-1, 1]`。
+- `crsf.connected`：仅在激活的 CRSF driver 收到完整有效帧后为 `1`；适合为
+  三档开关的中位和系统动作做门控。
+- `baud_rate`：可覆盖默认波特率；兼容旧字段名 `baudrate`。
+- `channel_min`、`channel_max`：可选的通道归一化校准值。
+- 未激活时，driver 做非阻塞串口协议 probe；只有近期收到 CRC 正确的通道帧才会
+  成为可用候选。激活后 `loss_timeout_ms` 由 CRSF driver 自己按有效帧新鲜度执行，
+  不会被候选管理器重复计时。
 
-`device` 是候选设备的通用路径；其他标量参数（如 `baudrate`、`port`）会保存到 `InputDeviceConfig.options`，由对应 C++ driver 读取。具体看 [自定义遥控器驱动参考](Custom-Input-Driver)。
+SBUS、UDP/TCP、蓝牙 HID 或其他串口协议仍按同一套 `sources -> controls -> outputs`
+接入，但需要相应 driver。其他标量参数会保存到 `InputDeviceConfig.options`，由
+对应 C++ driver 读取。具体看 [自定义遥控器驱动参考](Custom-Input-Driver)。
 
 ### 4.1 signal.timeout_ms：字段过期保护，不是设备断连
 

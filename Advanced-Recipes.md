@@ -164,7 +164,7 @@ sources:
   crsf:
     type: crsf
     signals:
-      crsf.mode: {from: crsf.ch5}
+      crsf.mode: {from: crsf.channel.6}
 
 controls:
   switch.mode:
@@ -391,7 +391,7 @@ sources:
     type: crsf
     priority: 100
     signals:
-      crsf.pitch: {from: crsf.ch2}
+      crsf.vx: {from: crsf.channel.3}
 ```
 
 统一 control：
@@ -404,8 +404,7 @@ controls:
     sources:
       - source: gamepad.left_y
         direction: -1
-      - source: crsf.pitch
-        direction: -1
+      - source: crsf.vx
 ```
 
 上层状态和 outputs 不需要知道输入来自哪个设备。

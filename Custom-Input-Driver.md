@@ -1,6 +1,7 @@
 # 自定义遥控器驱动参考
 
-本页说明如何接入 CRSF、SBUS、串口、UDP、TCP、蓝牙或自定义 HID。当前框架的边界是：
+本页说明如何接入 SBUS、串口、UDP、TCP、蓝牙或自定义 HID。CRSF 已是内置 driver，
+也可作为新协议 driver 的完整参考。当前框架的边界是：
 
 ```text
 InputDeviceManager 负责选择、抢占、断连和安全切换
@@ -14,13 +15,13 @@ driver 不应知道 `normal`、`back_flip`、`btn_10=1` 等业务名字。
 
 只需改 YAML：换 Linux joystick、改键盘按键、改按钮组合、改曲线或控制映射。
 
-需要新 driver：读取新协议或新传输，例如 CRSF、SBUS、串口、UDP/TCP、蓝牙或自定义 HID。
+需要新 driver：读取新协议或新传输，例如 SBUS、串口、UDP/TCP、蓝牙或自定义 HID。
 
 ## 2. 先定义设备和 raw signal
 
 每个 YAML `sources.<name>` 都是候选设备。候选设备严格独占，优先级大的设备会抢占低优先级设备。
 
-CRSF 示例：
+内置 CRSF 示例：
 
 ```yaml
 inputs:
@@ -33,26 +34,26 @@ sources:
     type: crsf
     device: /dev/ttyCRSF
     priority: 100
-    baudrate: 420000
+    baud_rate: 460800
     ready_timeout_ms: 1000
     loss_timeout_ms: 300
     cooldown_ms: 1000
     signals:
-      crsf.vx: {from: crsf.vx}
-      crsf.vy: {from: crsf.vy}
-      crsf.yaw: {from: crsf.yaw}
-      crsf.start: {from: crsf.start}
-      crsf.stop: {from: crsf.stop}
+      crsf.ch1:  {from: crsf.channel.1}
+      crsf.ch2:  {from: crsf.channel.2}
+      # ... 声明到 crsf.ch16 / crsf.channel.16
+      crsf.connected: {from: crsf.connected}
 ```
 
 命名建议：
 
-- raw signal 使用协议前缀，例如 `crsf.vx`、`udp.mode`。
+- raw signal 使用协议前缀，例如 `crsf.channel.1`、`udp.mode`。
 - 轴统一归一化到 `[-1, 1]`；按钮统一为 `0.0 / 1.0`。
-- 通道到 `crsf.vx`、`crsf.start` 的复杂映射可在 driver C++ 中实现。
-- `device` 是通用设备路径；`baudrate`、`port` 等标量放在 `InputDeviceConfig.options`。
+- CRSF driver 将完整帧中的 16 路通道分别写入 `crsf.channel.1` 到
+  `crsf.channel.16`；通道业务含义应留在 YAML `controls` 中。
+- `device` 是通用设备路径；`baud_rate`、`port` 等标量放在 `InputDeviceConfig.options`。
 
-之后再在 `controls` 中引用 `crsf.vx` 等语义 source。业务输出不应出现在 driver 中。
+之后再在 `controls` 中引用 `crsf.ch1` 等 source。业务输出不应出现在 driver 中。
 
 ## 3. 文件结构
 
@@ -68,10 +69,10 @@ src/drivers/
   input_driver_base.cpp
   joystick_input_driver.cpp
   keyboard_input_driver.cpp
-  crsf_input_driver.cpp     # 新增
+  crsf_input_driver.cpp     # 内置 CRSF driver
 ```
 
-将 `src/drivers/crsf_input_driver.cpp` 显式加入 `remote_controller_core` 的 CMake 源文件列表。
+内置 CRSF driver 已加入 `remote_controller_core` 的 CMake 源文件列表。
 
 ## 4. 实现 InputDriverBase
 
@@ -92,11 +93,11 @@ src/drivers/
 
 namespace remote_controller {
 
-class CrsfInputDriver : public InputDriverBase {
+class ExampleProtocolInputDriver : public InputDriverBase {
 public:
     using InputDriverBase::InputDriverBase;
 
-    ~CrsfInputDriver() override { stop(); }
+    ~ExampleProtocolInputDriver() override { stop(); }
 
     std::string name() const override { return config_.name; }
 
@@ -120,7 +121,7 @@ public:
         stop();
         stop_flag_ = false;
         ready_ = false;
-        thread_ = std::thread(&CrsfInputDriver::run, this);
+        thread_ = std::thread(&ExampleProtocolInputDriver::run, this);
     }
 
     void stop() override
@@ -147,11 +148,11 @@ private:
             }
 
             // 在同一完整帧内更新所有需要的 signal，再声明 ready。
-            set_signal("crsf.vx", normalize(frame.channel(0)));
-            set_signal("crsf.vy", normalize(frame.channel(1)));
-            set_signal("crsf.yaw", normalize(frame.channel(2)));
-            set_signal("crsf.start", frame.start_pressed ? 1.0 : 0.0);
-            set_signal("crsf.stop", frame.stop_pressed ? 1.0 : 0.0);
+            set_signal("proto.vx", normalize(frame.channel(0)));
+            set_signal("proto.vy", normalize(frame.channel(1)));
+            set_signal("proto.yaw", normalize(frame.channel(2)));
+            set_signal("proto.start", frame.start_pressed ? 1.0 : 0.0);
+            set_signal("proto.stop", frame.stop_pressed ? 1.0 : 0.0);
             last_valid_frame_ = std::chrono::steady_clock::now();
             ready_ = true;
         }
@@ -161,24 +162,27 @@ private:
 }  // namespace remote_controller
 ```
 
-骨架中 `device_probe_ok()`、`read_next_valid_frame()`、`close_serial()`、`CrsfFrame` 和 `normalize()` 由协议实现提供。读取循环必须用非阻塞 fd 配合 `select()` / `poll()`，每次超时检查 `stop_flag_`。
+骨架中 `device_probe_ok()`、`read_next_valid_frame()`、`close_serial()`、`ProtocolFrame`
+和 `normalize()` 由协议实现提供。读取循环必须用非阻塞 fd 配合 `select()` / `poll()`，
+每次超时检查 `stop_flag_`。
 
 > 对 CRSF，`is_available()` 不能仅检查 `/dev/ttyCRSF` 存在。它应以近期 CRC 正确帧为健康依据。由于设备管理器会在激活前调用该函数，driver 可实现轻量、非阻塞的协议 probe 或缓存探测结果。
 
 ## 5. 注册 factory
 
-将新 driver 编译进包后，在创建 `COMPublisher` 前注册工厂。例如在 `main.cpp` 中、`rclcpp::init()` 之后：
+内置类型 `keyboard`、`joystick`、`gamepad`、`crsf` 已由 `driver_registry.cpp`
+直接创建，不需要 factory 注册。下面只适用于新的非内置 driver：
 
 ```cpp
 remote_controller::register_input_driver_factory(
-    "crsf",
+    "my_protocol",
     [](const remote_controller::InputDeviceConfig &config,
        remote_controller::InputMapper &mapper,
        std::mutex &mapper_lock,
        remote_controller::DriverOutputHandler output_handler,
        remote_controller::DriverLogHandler log_handler) {
         return std::unique_ptr<remote_controller::InputDriver>(
-            new remote_controller::CrsfInputDriver(
+            new remote_controller::MyProtocolInputDriver(
                 config,
                 mapper,
                 mapper_lock,
@@ -187,7 +191,9 @@ remote_controller::register_input_driver_factory(
     });
 ```
 
-也可以在 `driver_registry.cpp` 中集中注册，但必须确保注册发生在 `InputDeviceManager` 建立候选列表之前。未注册的 `type: crsf` 不会让节点退出：会记录 warning 并使用下一个可用候选设备。
+也可以在 `driver_registry.cpp` 中集中注册，但必须确保注册发生在
+`InputDeviceManager` 建立候选列表之前。未注册类型不会让节点退出：会记录 warning
+并使用下一个可用候选设备。
 
 ## 6. 断连与切换契约
 
@@ -202,13 +208,16 @@ remote_controller::register_input_driver_factory(
   -> 等待 is_ready()
   -> 允许正常控制
 
-is_available() 连续失败 loss_timeout_ms
+普通 driver 的 is_available() 连续失败 loss_timeout_ms
   -> 同样进入安全切换
 ```
 
 因此 driver 应做到：
 
 - `is_available()` 只描述设备/协议健康，且绝不阻塞管理器。
+- CRSF 的 `is_available()` 在未激活时执行非阻塞协议 probe；激活后直接以近期
+  CRC 正确的 `RC_CHANNELS_PACKED` 帧判断健康，并声明自己已处理 `loss_timeout_ms`，
+  以免管理器重复等待。
 - `is_ready()` 表示已经获得足够的初始状态，避免切换时把未知按键状态当成按下。
 - 断连后不自行保留旧值；管理器会清理该设备配置的所有 raw signal。
 - edge 命令在切换期间被抑制；用户必须释放后再次按下。
@@ -218,14 +227,15 @@ is_available() 连续失败 loss_timeout_ms
 `signals.*.timeout_ms` 只是单个字段的过期保护：字段未更新时写入 `failsafe`。它不负责候选设备断连和切换。
 
 - joystick：不设置；静止没有事件是正常的。
-- CRSF：用 `is_available()` + `loss_timeout_ms` 判断“没有有效完整帧”。
+- CRSF：用 `is_available()` + `loss_timeout_ms` 判断“没有有效完整帧”；不是
+  `signals.*.timeout_ms`。
 - UDP/TCP：当一个字段可能独立停止更新时，可以保留 `timeout_ms` 作为补充。
 
 ## 8. 验证清单
 
 ```text
 1. 新 .cpp 已加入 CMake，colcon build 通过。
-2. YAML type 已在启动前注册 factory。
+2. 自定义 YAML type 已在启动前注册 factory；内置 `crsf` 不需要注册。
 3. 高优先级设备插入后稳定抢占，日志有明确原因。
 4. 拔出或停止有效帧后，在 loss_timeout_ms 后发布一次零运动命令。
 5. 新设备没有完整初始帧时，ready_timeout_ms 后回退，不接受控制。
