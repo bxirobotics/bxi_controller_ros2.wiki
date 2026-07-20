@@ -6,7 +6,8 @@
 
 ```text
 手柄 / 键盘 / 自定义遥控器
-  -> InputDriver
+  -> InputDeviceManager（可用性、优先级、切换保护）
+  -> 唯一活动的 InputDriver
   -> raw source
   -> sources
   -> controls
@@ -21,7 +22,8 @@
 
 每一层的含义：
 
-- `InputDriver`：读取具体设备或协议，把输入归一化成 raw source。
+- `InputDeviceManager`：按 YAML 优先级选择唯一活动设备，处理探测、抢占、断连、冷却和安全切换。
+- `InputDriver`：读取具体设备或协议，把输入归一化成 raw source；每个 driver 自己定义可用性和就绪状态。
 - `raw source`：最底层输入名，例如 `js.axis.3`、`js.button.0`、`crsf.ch1`。
 - `sources`：把 raw source 命名成业务可读 source，例如 `gamepad.left_y`。
 - `controls`：把多个设备的输入混合成统一控制量，例如 `move.vx`、`button.south`。
@@ -37,11 +39,17 @@
 ```text
 src/remote_controller/config/xbox_default.yaml
 src/remote_controller/include/remote_controller/config.hpp
-src/remote_controller/include/remote_controller/input_driver.hpp
+src/remote_controller/include/remote_controller/input_device_manager.hpp
+src/remote_controller/include/remote_controller/drivers/input_driver.hpp
+src/remote_controller/include/remote_controller/drivers/driver_registry.hpp
 src/remote_controller/include/remote_controller/input_mapper.hpp
 src/remote_controller/include/remote_controller/motion_commands_adapter.hpp
 src/remote_controller/src/config.cpp
-src/remote_controller/src/input_driver.cpp
+src/remote_controller/src/input_device_manager.cpp
+src/remote_controller/src/drivers/driver_registry.cpp
+src/remote_controller/src/drivers/input_driver_base.cpp
+src/remote_controller/src/drivers/joystick_input_driver.cpp
+src/remote_controller/src/drivers/keyboard_input_driver.cpp
 src/remote_controller/src/input_mapper.cpp
 src/remote_controller/src/main.cpp
 src/remote_controller/src/motion_commands_adapter.cpp
@@ -122,8 +130,9 @@ tools/README.md
 新增遥控器：
 
 - 先尝试只改 `xbox_default.yaml`。
-- 如果必须读取新设备或新协议，再新增 `InputDriver`。
-- 新 driver 只写 raw source，不写业务动作名。
+- 如果必须读取新设备或新协议，再在 `src/remote_controller/src/drivers/` 新增一个 `InputDriverBase` 子类。
+- 新 driver 实现非阻塞 `is_available()` 和“初始状态安全可用”的 `is_ready()`，并在 `driver_registry` 注册工厂。
+- 新 driver 只写 raw source，不写业务动作名；设备优先级、超时和路径写在 YAML 的 `sources.<name>`。
 
 底层消息结构变化：
 

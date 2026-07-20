@@ -136,23 +136,25 @@ Mermaid 文件可以贴到支持 Mermaid 的 Markdown 查看器。
 - `BxiExample` 是否保持上一次收到的原始速度到 `raw_cmd_vel` / `current_raw_cmd_vel`。
 - 当前状态是否调用了 `self.get_cmd_vel(ctx)`；基类会把处理后的速度写入 `current_cmd_vel`。
 - 当前状态是否配置了 `speed_profile`；没有 profile 时默认返回零速度。
-- driver 是否错误触发了 failsafe。
-- `timeout_ms` 是否过小。
-- driver 在设备连接但值不变时是否调用了 `touch_runtime_sources_with_prefix()`。
+- driver 的 `is_available()` 是否错误返回 false，导致设备切换。
+- 当前活动设备是否还在 `ready_timeout_ms` 内等待 `is_ready()`。
+- 流式协议的字段 `timeout_ms` 是否过小。
 
-## 11. 摇杆不动触发 failsafe
+## 11. 摇杆静止或流式字段超时
 
-这是 driver 心跳问题。
+Linux joystick 默认不配置 `timeout_ms`；摇杆静止没有事件是正常的，不应被判定为断连。
 
-正确逻辑：
+如果 UDP/TCP 的某个字段被写成 failsafe，检查该字段是否确实需要独立过期保护：
 
 ```text
-设备连接正常，只是值没变
-  -> touch_runtime_sources_with_prefix("js.") 或 "crsf."
+字段可能独立停止更新
+  -> 可以配置 timeout_ms / failsafe
 
-设备断开或长期没有有效帧
-  -> 不 touch，让 timeout_ms/failsafe 生效
+设备或协议整体断连
+  -> 由 driver is_available() + loss_timeout_ms 处理
 ```
+
+CRSF 应按最近一次 CRC 正确完整帧判断 `is_available()`，而不是靠每通道 `timeout_ms`。
 
 ## 12. Ctrl+C 无法退出遥控器节点
 
@@ -261,10 +263,11 @@ rg "BackFlipState|ForwardFlipState|back_flip|forward_flip" dist/public_release
 新增 driver 后：
 
 ```text
-1. remote_controller 能以 --driver <name> 启动。
-2. 设备断开能重连或输出明确日志。
+1. driver factory 已在 InputDeviceManager 创建前注册。
+2. 候选设备可用、启动、ready、断连和切换都有明确日志。
 3. Ctrl+C 能退出。
-4. 输入不变不会误触发 failsafe。
-5. 设备断联会触发 failsafe。
-6. /motion_commands 输出符合 YAML 配置。
+4. 高优先级设备稳定后会抢占；切换前会发布一次零运动命令。
+5. 设备断联会在 loss_timeout_ms 后安全回退。
+6. 切换后 edge 命令必须释放再按，不会误触发。
+7. /motion_commands 输出符合 YAML 配置。
 ```

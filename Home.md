@@ -53,6 +53,7 @@
 想接入新的遥控器或协议：
 
 - 先看 [遥控器 YAML 配置](Remote-Config)，确认是否只改 YAML 就够。
+- 多个设备需要自动优先级选择、抢占和断连回退时，看该页的 `inputs / sources` 章节。
 - 如果需要读串口、CRSF、SBUS、UDP、自定义 HID，再看 [手把手 6：从零写一个 UDP 自定义遥控器驱动](Hands-On-Custom-Input-Driver)。
 - 想理解 failsafe、edge、level、publish_on_change 的底层细节，看 [框架底层运行原理](Framework-Internals)。
 

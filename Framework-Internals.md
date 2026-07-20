@@ -13,24 +13,25 @@ src/remote_controller/src/main.cpp
 启动时做这些事：
 
 ```text
-解析 --driver 和 --config
+解析 --driver（可选过滤器）和 --config
   -> load_remote_config(config_path)
   -> 创建 InputMapper
   -> 创建 ROS publisher: /motion_commands
   -> 创建 10ms timer
-  -> create_input_driver(driver_type)
-  -> input_driver.start()
+  -> 创建 InputDeviceManager
+  -> 管理器按 YAML 扫描候选设备
+  -> 选择一个 driver 并在安全屏障后启动
 ```
 
-默认 driver 是 `joystick`。键盘 launch 会传：
+默认没有强制 driver，所有 YAML 候选设备参与优先级选择。键盘 launch 仍会传：
 
 ```text
 --keyboard
 ```
 
-等价于 driver type `keyboard`。
+它是调试过滤器：只允许 `type: keyboard` 的候选设备参与选择。
 
-自定义 driver 用：
+同理，下面命令只允许 `crsf` 候选项参与选择，不会绕开优先级/安全切换：
 
 ```text
 --driver crsf
@@ -49,6 +50,7 @@ src/remote_controller/src/config.cpp
 ```text
 YAML::LoadFile
   -> warn_unknown_root_keys
+  -> load_input_selection
   -> load_sources
   -> load_curves
   -> load_controls
@@ -88,7 +90,7 @@ src/remote_controller/src/input_mapper.cpp
 - `signals_`：raw source 当前值。
 - `controls_`：control 当前值，包含 analog、pressed、value。
 - `signal_expiry_`：键盘 source 的自动过期时间。
-- `signal_update_time_`：runtime source 最近连接心跳时间。
+- `signal_update_time_`：raw signal 最近更新时间，用于可选字段过期保护。
 - `timed_out_sources_`：已经进入 failsafe 的 source。
 - `binding_active_`：每个 edge/level binding 上一帧是否满足。
 - `output_slots_`：level 输出的 `btn_N` 当前值。
@@ -97,10 +99,10 @@ src/remote_controller/src/input_mapper.cpp
 
 ## 4. 输入进入 InputMapper
 
-joystick 轴：
+joystick driver 轴：
 
 ```cpp
-mapper_.set_axis(event.number, event.value);
+set_signal("js.axis." + std::to_string(event.number), normalized_value);
 ```
 
 内部转成：
@@ -109,10 +111,10 @@ mapper_.set_axis(event.number, event.value);
 js.axis.<number> = event.value / 32767
 ```
 
-joystick 按钮：
+joystick driver 按钮：
 
 ```cpp
-mapper_.handle_button(event.number, pressed);
+set_signal("js.button." + std::to_string(event.number), pressed ? 1.0 : 0.0);
 ```
 
 内部转成：
@@ -156,7 +158,24 @@ signals_[keyboard.xxx] = 0.0
 
 因此 keyboard 是“按一次保持一小段时间”，不是物理按住/松开模型。
 
-## 6. tick() 做什么
+## 6. 设备管理器和安全切换
+
+每 10 ms，节点先执行 `InputDeviceManager::tick()`。它按 `inputs.selection.scan_interval_ms` 调用候选 driver 的 `is_available()`。
+
+```text
+高优先级候选连续可用 promote_stable_ms
+  -> 停止旧 driver
+  -> 清除旧设备所有 raw signal
+  -> 禁用 edge 输出
+  -> 发布一次零运动命令
+  -> 启动新 driver
+  -> 等待 is_ready()
+  -> 启用 edge 输出并接受控制
+```
+
+当前活动设备的 `is_available()` 连续失败 `loss_timeout_ms` 后也走相同流程；失败设备会在 `cooldown_ms` 内跳过。没有可用设备时节点保持安全停止。
+
+## 7. InputMapper tick() 做什么
 
 遥控器节点每 10ms 调用：
 
@@ -168,9 +187,9 @@ mapper_.fill_message(message);
 `tick()` 做两类事：
 
 1. 处理 `signal_expiry_`，让键盘 source 到期归 0。
-2. 处理 runtime timeout，让断联 source 进入 failsafe。
+2. 处理配置了 `timeout_ms` 的 raw signal 字段过期。
 
-runtime timeout 逻辑：
+字段过期逻辑：
 
 ```text
 如果 source 设置 timeout_ms
@@ -181,11 +200,11 @@ runtime timeout 逻辑：
   -> refresh_bindings()
 ```
 
-## 7. failsafe 为什么需要 touch
+## 8. timeout_ms 不是设备断连
 
-`timeout_ms` 应该表示设备断联，不是值不变。
+`timeout_ms` 只处理单个 raw signal 的陈旧值，不负责设备断连或候选切换。
 
-如果设备连接正常，但摇杆保持不动，driver 仍然要调用：
+对于 UDP/TCP 等字段可独立停止更新的协议，driver 可按协议需要调用：
 
 ```cpp
 mapper_.touch_runtime_sources_with_prefix("js.");
@@ -197,11 +216,9 @@ mapper_.touch_runtime_sources_with_prefix("js.");
 mapper_.touch_runtime_sources_with_prefix("crsf.");
 ```
 
-这会更新对应 prefix 的 runtime source 心跳，不改变数值。
+这会更新对应字段的更新时间而不改变数值。Linux joystick 默认不配置 `timeout_ms`；CRSF 应用“最近 CRC 正确完整帧”实现 `is_available()`，由设备管理器做断连保护。
 
-设备断开或长期没有有效帧时不要 touch，让 failsafe 生效。
-
-## 8. control 计算流程
+## 9. control 计算流程
 
 每次刷新时：
 
@@ -251,7 +268,7 @@ enum control 计算：
 没有匹配则 default
 ```
 
-## 9. binding 刷新流程
+## 10. binding 刷新流程
 
 ```text
 refresh_bindings()
@@ -282,7 +299,7 @@ edge：
 
 edge 的 `binding_active_` 会记录上一帧状态，因此只在上升沿触发。
 
-## 10. fill_message()
+## 11. fill_message()
 
 `fill_message()` 把当前 mapper 状态写到 `MotionCommands`。
 
@@ -302,7 +319,7 @@ refresh_controls()
 
 edge 脉冲只存在一帧，因为写入后立刻清空。
 
-## 11. publish_on_change
+## 12. publish_on_change
 
 `main.cpp` 中：
 
@@ -324,7 +341,7 @@ publish(message)
 
 接收端应该保持上一条速度命令。机器人不应该因为遥控器没有重复发布相同 payload 而停下。
 
-## 12. system action 执行流程
+## 13. system action 执行流程
 
 当 binding 输出 `system.start`：
 
@@ -346,7 +363,7 @@ system_mutexes:
     release: stop
 ```
 
-## 13. BxiExample 启动流程
+## 14. BxiExample 启动流程
 
 核心文件：
 
@@ -382,7 +399,7 @@ state.on_bind(self)
 
 调用时机在状态对象创建之后、`RobotStateMachine` 构造之前。因为状态机初始化会进入初始状态，所以状态需要订阅话题、创建 client 或初始化 ROS 资源时，应该放在 `on_bind(ctx)`，不要放进 `__init__()`。
 
-## 14. BxiExample timer_callback
+## 15. BxiExample timer_callback
 
 定时器周期：
 
@@ -408,7 +425,7 @@ dt = 0.02
 
 普通过渡期间不会直接调用当前状态的 `on_update()`，而是调用 transition hook。`dual_running_blend` 是例外：它会在 transition hook 内部调用旧状态和新状态的 `get_transition_frame()`，再混合后写入 `motor_target`。
 
-## 15. joy_callback 和 remote event
+## 16. joy_callback 和 remote event
 
 `BxiExample` 订阅：
 
@@ -456,7 +473,7 @@ back_flip:
 
 启动 reset 阶段会 `sync_only`，只同步上一帧值，不触发事件。
 
-## 16. RobotStateMachine 更新流程
+## 17. RobotStateMachine 更新流程
 
 核心文件：
 
@@ -492,7 +509,7 @@ return False
 state_machine.update_current_state(dt)
 ```
 
-## 17. event 规则优先级
+## 18. event 规则优先级
 
 `_handle_events()` 中：
 
@@ -506,7 +523,7 @@ event_set = set(events)
 
 因此同一周期多个 event 进入时，当前状态 YAML 里规则顺序决定优先级。
 
-## 18. pending transition
+## 19. pending transition
 
 带 delay 的规则：
 
@@ -526,7 +543,7 @@ pending.elapsed >= delay
 
 pending 期间如果又触发新的 delayed rule，当前实现会覆盖 `_pending`。
 
-## 19. active transition
+## 20. active transition
 
 开始切换：
 
@@ -575,7 +592,7 @@ motor = lerp(from_frame, to_frame, alpha)
 
 `RobotControlState.get_transition_frame()` 默认调用 `get_motor_frame(ctx, ctx.dt, True)`。节点不参与采样逻辑，`BxiExample` 只负责发送最终的 `motor_target`。
 
-## 20. action 解析
+## 21. action 解析
 
 规则：
 
@@ -594,7 +611,7 @@ toggle_dance_pause:
 
 状态内 action 返回 `True` 表示已处理。
 
-## 21. 状态图自检
+## 22. 状态图自检
 
 初始化时：
 
@@ -619,7 +636,7 @@ _export_graph_from_config(initial_state)
 /tmp/elf3_state_machine.mmd
 ```
 
-## 22. 状态信息话题
+## 23. 状态信息话题
 
 `BxiExample` 发布：
 
@@ -645,7 +662,7 @@ state_machine.snapshot(include_graph=True)
 
 这里的速度命令是 `ctx.current_cmd_vel`，也就是当前状态调用 `get_cmd_vel(ctx)` 后得到的处理结果。遥控器最近一次原始速度保存在 `ctx.current_raw_cmd_vel`，不会直接发布到状态信息里。
 
-## 23. 高上限扩展点
+## 24. 高上限扩展点
 
 想扩展遥控器表达能力：
 

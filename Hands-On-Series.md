@@ -101,13 +101,12 @@ SinWaveState
 你会写 C++：
 
 - 设计 raw source。
-- 增加 `UdpConfig`。
-- 新建 `udp_input_driver.hpp/cpp`。
-- 用 UDP 文本包更新 `InputMapper`。
-- 加入 factory。
+- 新建 `src/drivers/udp_input_driver.cpp`。
+- 用 `InputDriverBase` 把 UDP 文本包更新成 raw signal。
+- 加入 factory，并配置候选设备优先级。
 - 修改 CMake。
 - 用 `nc -u` 手动发包测试。
-- 正确处理 Ctrl+C、failsafe 和心跳。
+- 正确处理 Ctrl+C、`is_available()`、`is_ready()` 和安全切换。
 
 ### 第 7 课：把示例升级到工程上限
 

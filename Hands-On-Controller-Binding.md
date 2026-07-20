@@ -350,7 +350,7 @@ sources:
   crsf:
     type: crsf
     signals:
-      crsf.mode: {from: crsf.ch5, timeout_ms: 200, failsafe: 0.0}
+      crsf.mode: {from: crsf.ch5}
 
 controls:
   switch.mode:

@@ -164,7 +164,7 @@ sources:
   crsf:
     type: crsf
     signals:
-      crsf.mode: {from: crsf.ch5, timeout_ms: 200, failsafe: 0.0}
+      crsf.mode: {from: crsf.ch5}
 
 controls:
   switch.mode:
@@ -370,7 +370,7 @@ outputs:
 
 这样字段适配集中在 adapter，不污染业务层。
 
-## 15. 多 driver 复用同一套 controls
+## 15. 多候选 driver 复用同一套 controls
 
 手柄：
 
@@ -378,6 +378,7 @@ outputs:
 sources:
   gamepad:
     type: joystick
+    priority: 50
     signals:
       gamepad.left_y: {from: js.axis.3}
 ```
@@ -388,6 +389,7 @@ CRSF：
 sources:
   crsf:
     type: crsf
+    priority: 100
     signals:
       crsf.pitch: {from: crsf.ch2}
 ```
@@ -407,6 +409,8 @@ controls:
 ```
 
 上层状态和 outputs 不需要知道输入来自哪个设备。
+
+候选设备严格独占：同一个 control 可以列出多个 source，但只有活动 driver 会更新 signal，因此 `max_abs` 不会把手柄和 CRSF 同时混合。设备仲裁应写在 `priority`，不要依赖 source mix。
 
 ## 16. 自定义 driver 的高上限方案
 

@@ -25,15 +25,29 @@ build 更新 `install/` 目录后，正在运行的 `remote_controller` 会重�
 推荐从上到下按这条线理解：
 
 ```text
-sources  ->  curves  ->  controls  ->  outputs  ->  system
-输入声明      曲线校准     统一控制量      写 MotionCommands   执行系统命令
+inputs / sources  ->  curves  ->  controls  ->  outputs  ->  system
+设备选择与输入声明       曲线校准     统一控制量      写 MotionCommands   执行系统命令
 ```
 
 配置目标是：业务层不要关心具体是 Xbox、键盘、CRSF 还是其他遥控器。业务层只看统一后的 control 和状态机 event。
 
-## 1. sources：声明输入来源
+## 1. inputs / sources：声明候选设备和输入来源
 
-`sources` 负责把 driver 产生的 raw source 命名成业务可读 source。
+每个 `sources.<group>` 都是一个候选输入设备。任意时刻严格只会激活一个设备；`sources` 同时负责把 driver 产生的 raw source 命名成业务可读 source。
+
+设备选择策略：
+
+```yaml
+inputs:
+  selection:
+    scan_interval_ms: 100
+    promote_stable_ms: 500
+```
+
+- `scan_interval_ms`：调用 driver `is_available()` 的周期，必须大于 0。
+- `promote_stable_ms`：高优先级设备连续可用多久后才允许抢占，`0` 表示立即允许。
+- 切换时框架会停止旧驱动、清空旧 signal、发布一次零运动命令、等待新驱动 `is_ready()`，最后才接受新输入。
+- 切换期间 edge 命令被抑制；必须先松开、再按下 `start/stop` 等边沿按键才能重新触发。
 
 通用结构：
 
@@ -41,6 +55,7 @@ sources  ->  curves  ->  controls  ->  outputs  ->  system
 sources:
   <group_name>:
     type: <driver_type>
+    priority: <integer>
     signals:
       <semantic.source.name>:
         from: <raw.source.name>
@@ -74,11 +89,15 @@ gamepad.left_y 由 js.axis.3 产生
 sources:
   gamepad:
     type: joystick
-    device: /dev/input/js0
+    device: /dev/input/by-id/usb-...-joystick
+    priority: 50
+    ready_timeout_ms: 1000
+    loss_timeout_ms: 300
+    cooldown_ms: 1000
     signals:
-      gamepad.left_y: {from: js.axis.3, timeout_ms: 1000, failsafe: 0.0}
-      gamepad.left_x: {from: js.axis.0, timeout_ms: 1000, failsafe: 0.0}
-      gamepad.yaw: {from: js.axis.6, timeout_ms: 1000, failsafe: 0.0}
+      gamepad.left_y: {from: js.axis.3}
+      gamepad.left_x: {from: js.axis.0}
+      gamepad.yaw: {from: js.axis.6}
       gamepad.a: {from: js.button.0}
       gamepad.b: {from: js.button.1}
 ```
@@ -87,16 +106,18 @@ sources:
 
 - `type: joystick` 或 `type: gamepad`：使用 Linux joystick driver。
 - `device`：设备路径，例如 `/dev/input/js0`。
+- `priority`：候选设备优先级，值越大越优先。
+- `ready_timeout_ms`：启动后等待 driver 进入 `is_ready()` 的最长时间，默认 `1000`。
+- `loss_timeout_ms`：`is_available()` 连续失败多久才判定断连，默认 `300`。
+- `cooldown_ms`：断连或就绪超时后多久不参与重新选择，默认 `1000`。
 - `signals`：业务 source 声明。
 - `signals.<name>.from`：raw source，例如 `js.axis.3` 或 `js.button.0`。
-- `timeout_ms`：多久没有收到该 raw source 的连接心跳后触发 failsafe。
-- `failsafe`：timeout 后写入的值，通常是 `0.0`。
 
 driver 行为：
 
 - `js.axis.N` 会归一化到 `[-1, 1]`。
 - `js.button.N` 按下为 `1.0`，松开为 `0.0`。
-- joystick driver 在设备连接但值不变时会 touch runtime source，避免摇杆不动被误判断联。
+- 打开、读取错误或设备拔出会使 driver 变为不可用；设备管理器在 `loss_timeout_ms` 后做安全切换。
 
 ## 3. keyboard source
 
@@ -152,17 +173,34 @@ keyboard.sin_wave: {from: keyboard.key, key: "0"}
 sources:
   crsf:
     type: crsf
+    device: /dev/ttyCRSF
+    priority: 100
+    baudrate: 420000
     signals:
-      crsf.roll: {from: crsf.ch1, timeout_ms: 200, failsafe: 0.0}
-      crsf.pitch: {from: crsf.ch2, timeout_ms: 200, failsafe: 0.0}
-      crsf.throttle: {from: crsf.ch3, timeout_ms: 200, failsafe: 0.0}
-      crsf.yaw: {from: crsf.ch4, timeout_ms: 200, failsafe: 0.0}
-      crsf.mode: {from: crsf.ch5, timeout_ms: 200, failsafe: 0.0}
+      crsf.roll: {from: crsf.roll}
+      crsf.pitch: {from: crsf.pitch}
+      crsf.throttle: {from: crsf.throttle}
+      crsf.yaw: {from: crsf.yaw}
+      crsf.mode: {from: crsf.mode}
 ```
 
-这里 `crsf.ch1` 等 raw source 由你的 `CrsfInputDriver` 产生。YAML 只负责解释这些 raw source。
+这里 raw source 由你的 `CrsfInputDriver` 产生。YAML 只负责解释这些 raw source。
 
-如果新 driver 需要 `device`、`baudrate` 这类参数，需要在 C++ config 里加字段。具体看 [手把手添加自定义遥控器驱动](Custom-Input-Driver)。
+`device` 是候选设备的通用路径；其他标量参数（如 `baudrate`、`port`）会保存到 `InputDeviceConfig.options`，由对应 C++ driver 读取。具体看 [自定义遥控器驱动参考](Custom-Input-Driver)。
+
+### 4.1 signal.timeout_ms：字段过期保护，不是设备断连
+
+只有持续流式协议、且字段可能独立停止更新时才设置：
+
+```yaml
+udp.vx: {from: udp.vx, timeout_ms: 500, failsafe: 0.0}
+```
+
+含义是该 raw signal 超过 500 ms 未更新时写入 `failsafe`。它不会切换设备，也不能替代 driver 的 `is_available()`。
+
+- Linux joystick：默认不设置。摇杆静止不产生事件是正常行为，设备级断连由 driver 和 `loss_timeout_ms` 判断。
+- CRSF：应由 driver 根据“最近一次 CRC 正确完整帧”实现 `is_available()`；不要用每通道 `timeout_ms` 作为主要断连保护。
+- UDP/TCP：可按协议需要保留，用于某一个字段停止更新的额外保护。
 
 ## 5. curves：曲线、死区和校准
 

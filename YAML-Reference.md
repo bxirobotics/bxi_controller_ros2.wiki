@@ -13,6 +13,7 @@ src/bxi_example_py_elf3/config/release_protection.yaml
 ## 1. remote_controller YAML 顶层字段
 
 ```yaml
+inputs: {}
 sources: {}
 curves: {}
 controls: {}
@@ -24,7 +25,8 @@ system_reset_motion_after: []
 
 字段：
 
-- `sources`：输入来源声明。必须有。
+- `inputs`：候选设备扫描与抢占策略。可选。
+- `sources`：候选设备和输入来源声明。必须有。
 - `curves`：曲线、死区、校准。可选。
 - `controls`：统一控制量。必须有。
 - `outputs`：输出到 `MotionCommands` 或 `system.*`。必须有。
@@ -42,6 +44,7 @@ system_reset_motion_after: []
 sources:
   <group>:
     type: <driver_type>
+    priority: <integer>
     signals:
       <semantic_source>:
         from: <raw_source>
@@ -49,8 +52,26 @@ sources:
 
 ### 2.1 group 字段
 
-- `type`：输入组类型。内置支持 `joystick` / `gamepad` / `keyboard`。其他类型会按通用 source 解析，但需要对应 driver 才能运行。
+- `type`：输入组类型。内置支持 `joystick` / `gamepad` / `keyboard`。其他类型会按通用 source 解析，但需要对应编译内置 driver 才能运行；缺失 driver 只会记录 warning 并跳过该候选项。
+- `priority`：候选设备优先级，值越大越优先，默认 `0`。
+- `ready_timeout_ms`：启动后等待 driver `is_ready()` 的最长时间，默认 `1000`，必须大于 0。
+- `loss_timeout_ms`：driver `is_available()` 连续失败多久后判定断连，默认 `300`，必须大于等于 0。
+- `cooldown_ms`：断连或就绪超时后的冷却时间，默认 `1000`，必须大于等于 0。
 - `signals`：本组 source 声明。必须是 map。
+
+### 2.0 inputs.selection
+
+```yaml
+inputs:
+  selection:
+    scan_interval_ms: 100
+    promote_stable_ms: 500
+```
+
+- `scan_interval_ms`：调用所有候选 driver `is_available()` 的周期，默认 `100`，必须大于 0。
+- `promote_stable_ms`：高优先级候选设备连续可用多久后才允许抢占，默认 `500`，必须大于等于 0。
+
+候选设备严格独占。切换时会清除旧设备输入并发布一次零运动命令；新设备必须先通过 `is_ready()`，edge 输出才会重新启用。
 
 ### 2.2 joystick / gamepad group 字段
 
@@ -117,7 +138,11 @@ gamepad.left_y:
 - `timeout_ms`：runtime source 超时时间。`0` 或不写表示关闭 timeout。
 - `failsafe`：timeout 后写入 raw source 的值。
 
-`timeout_ms` 的语义是“设备连接心跳超时”，不是“输入值没变化”。
+`timeout_ms` 是 **单个 raw signal 的过期保护**：超过时间后写入 `failsafe`，但不会判定设备断连或切换候选设备。设备级断连统一由 driver 的 `is_available()` 和 group 的 `loss_timeout_ms` 负责。
+
+- joystick 默认不要设置 `timeout_ms`，因为静止时没有新事件是正常的。
+- CRSF 应按最近一次 CRC 正确完整帧实现 `is_available()`。
+- UDP/TCP 可在字段独立停更时使用 `timeout_ms` 作为额外保护。
 
 ### 2.5 keyboard.axis signal 字段
 
