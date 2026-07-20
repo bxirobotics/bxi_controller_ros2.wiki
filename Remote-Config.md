@@ -81,6 +81,23 @@ gamepad.left_y 由 js.axis.3 产生
 
 不要反过来写成 `js.axis.3: gamepad.left_y`，因为那会让人误解为 raw source 被业务含义反向定义。
 
+### 1.1 运行时 driver DEBUG
+
+节点参数 `--DEBUG` 会每秒调用一次每个 input driver 的 `debug()`。CRSF 会打印最近一帧
+CRC 正确的 16 路归一化通道值；joystick 和 keyboard 会打印自己的可用、就绪状态。
+
+```bash
+ros2 run remote_controller remote_controller --DEBUG --config /path/to/xbox_default.yaml
+```
+
+launch 的自定义参数必须写成 `DEBUG:=true`：
+
+```bash
+ros2 launch remote_controller remote_controller.launch.py DEBUG:=true
+```
+
+`ros2 launch --debug` 只影响 ROS 2 的 launch 系统，不会传递给遥控器 driver。
+
 ## 2. joystick / gamepad source
 
 示例：
@@ -183,17 +200,31 @@ sources:
     loss_timeout_ms: 300
     cooldown_ms: 1000
     signals:
-      crsf.ch1:  {from: crsf.channel.1}
-      crsf.ch2:  {from: crsf.channel.2}
-      crsf.ch3:  {from: crsf.channel.3}
-      # ... 继续声明到 crsf.ch16 / crsf.channel.16
-      crsf.connected: {from: crsf.connected}
+      crsf.left_x:       {from: crsf.channel.1}   # CH1 / 左摇杆 X
+      crsf.left_y:       {from: crsf.channel.2}   # CH2 / 左摇杆 Y
+      crsf.trigger_right: {from: crsf.channel.3}  # CH3 / RT
+      crsf.right_x:      {from: crsf.channel.4}   # CH4 / 右摇杆 X
+      crsf.right_y:      {from: crsf.channel.5}   # CH5 / 右摇杆 Y
+      crsf.trigger_left: {from: crsf.channel.6}   # CH6 / LT
+      crsf.a:            {from: crsf.channel.7}
+      crsf.b:            {from: crsf.channel.8}
+      crsf.x:            {from: crsf.channel.9}
+      crsf.y:            {from: crsf.channel.10}
+      crsf.lb:           {from: crsf.channel.11}
+      crsf.rb:           {from: crsf.channel.12}
+      crsf.start:        {from: crsf.channel.13}
+      crsf.stop:         {from: crsf.channel.14}  # Back
+      crsf.dpad_x:       {from: crsf.channel.15}
+      crsf.dpad_y:       {from: crsf.channel.16}
 ```
 
-- `crsf.channel.1` 到 `crsf.channel.16`：CRSF 原始通道，默认按旧工程的
-  `174..1811` 映射并限制到 `[-1, 1]`。
-- `crsf.connected`：仅在激活的 CRSF driver 收到完整有效帧后为 `1`；适合为
-  三档开关的中位和系统动作做门控。
+- 默认 `xbox_default.yaml` 把 CH1..CH16 映射为虚拟 Xbox：左摇杆 X/Y、RT、
+  右摇杆 X/Y、LT、A/B/X/Y、LB/RB、Start/Back、十字键 X/Y。CH2 在 `move.vx`
+  绑定处反向；CH5 也是反向的右摇杆 Y 语义，但默认 MotionCommands 没有相机字段，
+  因而先作为 source 暴露，使用时在对应 control 添加 `direction: -1`。
+- `crsf.channel.1` 到 `crsf.channel.16` 是 driver 写入的原始通道，默认按旧工程的
+  `174..1811` 映射并限制到 `[-1, 1]`。业务含义只能由 YAML 中的语义 source 和
+  control 决定。
 - `baud_rate`：可覆盖默认波特率；兼容旧字段名 `baudrate`。
 - `channel_min`、`channel_max`：可选的通道归一化校准值。
 - 未激活时，driver 做非阻塞串口协议 probe；只有近期收到 CRC 正确的通道帧才会
@@ -336,7 +367,7 @@ controls:
 controls:
   switch.mode:
     type: enum
-    source: crsf.mode
+    source: crsf.dpad_x
     default: middle
     hysteresis: 0.03
     positions:

@@ -343,19 +343,19 @@ controls:
 
 ## 13. 用 enum 模式开关控制入口
 
-如果以后接 CRSF 三档开关，配置会像这样：
+CRSF 的 CH15（默认映射为十字键左右）是三档轴，可作为模式开关：
 
 ```yaml
 sources:
   crsf:
     type: crsf
     signals:
-      crsf.mode: {from: crsf.channel.6}
+      crsf.dpad_x: {from: crsf.channel.15}
 
 controls:
   switch.mode:
     type: enum
-    source: crsf.mode
+    source: crsf.dpad_x
     default: middle
     positions:
       low: [-1.0, -0.35]

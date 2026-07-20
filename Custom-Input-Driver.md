@@ -39,10 +39,13 @@ sources:
     loss_timeout_ms: 300
     cooldown_ms: 1000
     signals:
-      crsf.ch1:  {from: crsf.channel.1}
-      crsf.ch2:  {from: crsf.channel.2}
-      # ... 声明到 crsf.ch16 / crsf.channel.16
-      crsf.connected: {from: crsf.connected}
+      crsf.left_x:       {from: crsf.channel.1}   # CH1 / 左摇杆 X
+      crsf.left_y:       {from: crsf.channel.2}   # CH2 / 左摇杆 Y
+      crsf.trigger_right: {from: crsf.channel.3}  # CH3 / RT
+      crsf.right_x:      {from: crsf.channel.4}   # CH4 / 右摇杆 X
+      crsf.right_y:      {from: crsf.channel.5}   # CH5 / 右摇杆 Y
+      crsf.trigger_left: {from: crsf.channel.6}   # CH6 / LT
+      # CH7..CH14 -> A, B, X, Y, LB, RB, Start, Back；CH15/CH16 -> D-pad X/Y
 ```
 
 命名建议：
@@ -50,10 +53,12 @@ sources:
 - raw signal 使用协议前缀，例如 `crsf.channel.1`、`udp.mode`。
 - 轴统一归一化到 `[-1, 1]`；按钮统一为 `0.0 / 1.0`。
 - CRSF driver 将完整帧中的 16 路通道分别写入 `crsf.channel.1` 到
-  `crsf.channel.16`；通道业务含义应留在 YAML `controls` 中。
+  `crsf.channel.16`；默认 YAML 将它们命名为虚拟 Xbox 输入。通道业务含义应留在
+  YAML `controls` 中。
 - `device` 是通用设备路径；`baud_rate`、`port` 等标量放在 `InputDeviceConfig.options`。
 
-之后再在 `controls` 中引用 `crsf.ch1` 等 source。业务输出不应出现在 driver 中。
+之后再在 `controls` 中引用 `crsf.left_x`、`crsf.a` 等 source。业务输出不应出现在
+driver 中。
 
 ## 3. 文件结构
 

@@ -157,19 +157,19 @@ outputs:
 
 ## 6. 三档开关模式选择
 
-CRSF 里三档开关本质是一个轴：
+CRSF 的 CH15（默认映射为十字键左右）是三档轴，可用于模式选择：
 
 ```yaml
 sources:
   crsf:
     type: crsf
     signals:
-      crsf.mode: {from: crsf.channel.6}
+      crsf.dpad_x: {from: crsf.channel.15}
 
 controls:
   switch.mode:
     type: enum
-    source: crsf.mode
+    source: crsf.dpad_x
     default: middle
     hysteresis: 0.03
     positions:
@@ -391,7 +391,7 @@ sources:
     type: crsf
     priority: 100
     signals:
-      crsf.vx: {from: crsf.channel.3}
+      crsf.left_y: {from: crsf.channel.2}
 ```
 
 统一 control：
@@ -404,7 +404,8 @@ controls:
     sources:
       - source: gamepad.left_y
         direction: -1
-      - source: crsf.vx
+      - source: crsf.left_y
+        direction: -1
 ```
 
 上层状态和 outputs 不需要知道输入来自哪个设备。
@@ -416,11 +417,11 @@ controls:
 设计 driver 时，把所有物理输入标准化成 raw source：
 
 ```text
-crsf.ch1
-crsf.ch2
-crsf.ch3
-crsf.ch4
-crsf.ch5
+crsf.channel.1
+crsf.channel.2
+crsf.channel.3
+crsf.channel.4
+crsf.channel.5
 crsf.link_quality
 crsf.rssi
 ```
