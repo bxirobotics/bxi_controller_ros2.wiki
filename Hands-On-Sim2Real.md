@@ -272,7 +272,7 @@ src/remote_controller/config/xbox_default.yaml
 controls 里加：
 
 ```yaml
-  keyboard.my_walk_event: {type: bool, source: keyboard.my_walk}
+  keyboard.my_walk_event: {type: bool, inputs: [{source: keyboard.my_walk}]}
 ```
 
 outputs 的 `level:` 里加：

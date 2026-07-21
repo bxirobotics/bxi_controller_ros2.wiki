@@ -58,23 +58,23 @@ UDP 每包包含完整遥控状态时，通常只需要 `loss_timeout_ms`；`tim
 controls:
   udp.move.vx:
     type: analog
-    source: udp.vx
+    inputs: [{source: udp.vx}]
     alpha: 0.05
 
   udp.move.vy:
     type: analog
-    source: udp.vy
+    inputs: [{source: udp.vy}]
     alpha: 0.05
 
   udp.move.yaw:
     type: analog
-    source: udp.yaw
+    inputs: [{source: udp.yaw}]
     alpha: 0.05
 
   udp.button.a:
     type: bool
-    source: udp.a
     threshold: 0.5
+    inputs: [{source: udp.a}]
 ```
 
 由于候选设备严格独占，也可以直接把 source 写进已有 `move.vx` 的 `sources` 列表；只会有当前活动设备在更新其 raw signal。

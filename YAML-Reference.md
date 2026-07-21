@@ -254,160 +254,88 @@ curves:
 
 ## 4. controls
 
-通用结构：
+每个 control 都只有一个 `inputs:` 规则列表。旧的顶层 `source`、`sources`、`expr` 已删除，写入即为配置错误。
 
 ```yaml
 controls:
-  <control_name>:
+  move.yaw:
     type: analog
-    source: gamepad.left_y
+    mix: max_abs
+    inputs:
+      - source: gamepad.yaw
+        direction: -1
+        curve: stick
+      - name: dpad_left
+        priority: 100
+        when: [crsf.button_group_b=dpad_left]
+        value: 1.0
+      - name: dpad_right
+        priority: 100
+        when: [crsf.button_group_b=dpad_right]
+        value: -1.0
+    min: -1.0
+    max: 1.0
 ```
 
-通用字段：
+### 4.1 input 规则
 
-- `type`：`analog`、`bool`、`enum`。
-- `source`：单个 source 或 source 配置。
-- `sources`：多个 source 配置。
-- `expr`：派生 bool control 的表达式。
-- `mix`：多输入混合方式。
-- `curve`：control 层曲线。
-- `default`：默认字符串值，常用于 enum。
-- `deadzone`：control 层死区。
-- `min` / `max`：control 输出范围。
-- `alpha`：低通滤波系数，范围 `[0, 1]`。
-- `threshold`：bool 按下阈值。
-- `hysteresis`：bool/enum 迟滞。
-- `expo`：control 层指数曲线。
-- `invert`：是否取反。
-- `positions`：enum 的区间配置。
+`inputs` 中的规则只能是以下三种之一：
 
-### 4.1 source 配置字段
+- raw 输入：`source: <raw source>`，可附加 `direction`、`scale`、`offset`、`deadzone`、`expo`、`curve`。
+- 条件常量：`when: <condition>` 加 `value: <number|bool|string>`。
+- 无条件常量：仅 `value: ...`，始终作为一个激活输入。
 
-标量写法：
+每条规则可有 `name`（DEBUG 日志使用）和整数 `priority`。每次只选择已激活规则中最高
+priority 的整组；同组规则再按 control 的 `mix` 合并。因此高优先级条件天然严格抢占低优先级摇杆。
 
-```yaml
-source: gamepad.left_y
-```
+raw `source` 的激活条件是变换后非零；`when` 规则由条件为真激活，即使其 `value: 0` 也能明确覆盖低优先级输入。
 
-对象写法：
+### 4.2 类型与 mix
 
-```yaml
-source:
-  source: gamepad.left_y
-  direction: -1
-  scale: 1.0
-  offset: 0.0
-  deadzone: 0.03
-  expo: 0.1
-  curve: stick
-```
+- `analog`：`max_abs`、`sum`、`first_active`。`sum` 允许正负值抵消；结果再经过 control 的
+  `invert/curve/expo/deadzone` 并限制在 `min/max`。
+- `bool`：`any`、`all`、`first_active`。raw source 用 `threshold/hysteresis` 转为 bool；使用
+  `all` 时，选中 priority 组内值为零的 raw source 也会作为 `false` 参与判断。
+- `enum`：仅 `first_active`。`default` 必须为非空字符串；若含 raw source，还必须定义 `positions`。
 
-字段：
+analog 的 `alpha` 默认 `1.0`（立即响应）；明确设置后才低通平滑。
 
-- `source`：source 名。
-- `direction`：方向，常用 `-1` 反向。
-- `scale`：缩放。
-- `offset`：偏移。
-- `deadzone`：source 层死区。
-- `expo`：source 层指数曲线。
-- `curve`：引用 `curves`。
-
-### 4.2 mix
-
-```yaml
-mix: max_abs
-```
-
-可选：
-
-- `max_abs`：取绝对值最大的输入。
-- `sum`：求和后限制到 `[-1, 1]`。
-- `first_active`：按顺序取第一个非零输入。
-
-### 4.3 analog control
-
-```yaml
-move.vx:
-  type: analog
-  mix: max_abs
-  sources:
-    - source: gamepad.left_y
-      direction: -1
-      curve: stick
-    - source: keyboard.vx
-  deadzone: 0.03
-  min: -1.0
-  max: 1.0
-  alpha: 0.03
-```
-
-计算顺序：
-
-```text
-读取 source
-  -> source direction/scale/offset
-  -> source curve/deadzone/expo
-  -> mix
-  -> control invert/curve/expo/deadzone
-  -> min/max 映射
-  -> alpha 低通
-```
-
-### 4.4 bool control
-
-```yaml
-trigger.left:
-  type: bool
-  source: gamepad.trigger_left
-  threshold: 0.85
-  hysteresis: 0.05
-```
-
-阈值逻辑：
-
-- 未按下时，`raw >= threshold + hysteresis` 变为按下。
-- 已按下时，`raw >= threshold - hysteresis` 保持按下。
-
-### 4.5 enum control
+### 4.3 enum 与条件值
 
 ```yaml
 switch.mode:
   type: enum
-  source: crsf.mode
   default: middle
   hysteresis: 0.03
+  inputs:
+    - source: crsf.mode
   positions:
     low: [-1.0, -0.35]
     middle: [-0.34, 0.34]
     high: [0.35, 1.0]
+
+command.enable:
+  type: bool
+  inputs:
+    - when:
+        all: [switch.mode=high, button.west]
+      value: true
 ```
 
-字段：
-
-- `positions.<value>: [min, max]`。
-- `default` 用于没有区间匹配时的值。
-- `hysteresis` 会扩展当前值的保持区间。
-
-### 4.6 expr 派生 bool control
+条件可递归组合 `all`、`any`、`not`，叶子条件为 `pressed`、`released`、`equals`、`range`。
+也可判断 raw 数值闭区间：
 
 ```yaml
-command.action:
-  type: bool
-  expr:
-    any:
-      - [trigger.left, button.west]
-      - [keyboard.action]
+- when:
+    raw_range: {source: udp.mode, min: 0.6, max: 1.0}
+  value: sport
 ```
 
-限制：
-
-- `expr` 只支持 `type: bool`。
-- `expr` 不能和 `source` / `sources` 同时使用。
-- 表达式依赖不能成环。
+条件依赖会在加载时检查未知 control、未知 raw source 和循环引用。
 
 ## 5. binding condition
 
-`outputs.level`、`outputs.edge` 和 `controls.*.expr` 都使用同一套条件语法。
+`outputs.level`、`outputs.edge` 和 `controls.*.inputs[].when` 都使用同一套条件语法。
 
 ### 5.1 pressed 简写
 

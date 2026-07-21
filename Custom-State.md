@@ -217,7 +217,7 @@ src/remote_controller/config/xbox_default.yaml
 在 `controls` 添加：
 
 ```yaml
-  keyboard.sin_wave: {type: bool, source: keyboard.sin_wave}
+  keyboard.sin_wave: {type: bool, inputs: [{source: keyboard.sin_wave}]}
 ```
 
 在 `outputs.edge` 添加：
@@ -253,10 +253,12 @@ outputs:
 controls:
   command.sin_wave:
     type: bool
-    expr:
-      any:
-        - [trigger.right, button.west]
-        - [keyboard.sin_wave]
+    inputs:
+      - when:
+          any:
+            - [trigger.right, button.west]
+            - [keyboard.sin_wave]
+        value: true
 ```
 
 然后：

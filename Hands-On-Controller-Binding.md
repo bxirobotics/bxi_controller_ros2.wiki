@@ -131,7 +131,7 @@ keyboard.sin_wave 这个业务 source
 找到 `controls:`，添加：
 
 ```yaml
-  keyboard.sin_wave: {type: bool, source: keyboard.sin_wave}
+  keyboard.sin_wave: {type: bool, inputs: [{source: keyboard.sin_wave}]}
 ```
 
 现在 YAML 层有：
@@ -276,10 +276,12 @@ ros2 topic echo /simulation/state_machine_info
 ```yaml
   command.sin_wave:
     type: bool
-    expr:
-      any:
-        - [trigger.right, button.west]
-        - [keyboard.sin_wave]
+    inputs:
+      - when:
+          any:
+            - [trigger.right, button.west]
+            - [keyboard.sin_wave]
+        value: true
 ```
 
 然后 outputs 简化：
@@ -314,10 +316,12 @@ ros2 topic echo /simulation/state_machine_info
 ```yaml
   command.sin_wave:
     type: bool
-    expr:
-      any:
-        - [trigger.left, trigger.right, button.west]
-        - [keyboard.sin_wave]
+    inputs:
+      - when:
+          any:
+            - [trigger.left, trigger.right, button.west]
+            - [keyboard.sin_wave]
+        value: true
 ```
 
 如果键盘也要双确认，可以加一个 `keyboard.arm`：
@@ -330,48 +334,35 @@ sources:
       keyboard.sin_wave: {from: keyboard.key, key: "0"}
 
 controls:
-  keyboard.arm: {type: bool, source: keyboard.arm}
-  keyboard.sin_wave: {type: bool, source: keyboard.sin_wave}
+  keyboard.arm: {type: bool, inputs: [{source: keyboard.arm}]}
+  keyboard.sin_wave: {type: bool, inputs: [{source: keyboard.sin_wave}]}
 
   command.sin_wave:
     type: bool
-    expr:
-      any:
-        - [trigger.left, trigger.right, button.west]
-        - [keyboard.arm, keyboard.sin_wave]
+    inputs:
+      - when:
+          any:
+            - [trigger.left, trigger.right, button.west]
+            - [keyboard.arm, keyboard.sin_wave]
+        value: true
 ```
 
 ## 13. 用 enum 模式开关控制入口
 
-CRSF 的 CH15（默认映射为十字键左右）是三档轴，可作为模式开关：
+默认 CRSF 配置会把 CH8 解为 `crsf.button_group_b` enum，其中 D-pad 分别是
+`dpad_up`、`dpad_down`、`dpad_left`、`dpad_right`。左右方向键默认用于 yaw；例如用上方向键作为模式入口：
 
-```yaml
-sources:
-  crsf:
-    type: crsf
-    signals:
-      crsf.dpad_x: {from: crsf.channel.15}
-
-controls:
-  switch.mode:
-    type: enum
-    source: crsf.dpad_x
-    default: middle
-    positions:
-      low: [-1.0, -0.35]
-      middle: [-0.34, 0.34]
-      high: [0.35, 1.0]
-```
-
-要求模式在 high 才能触发：
+要求上方向键才触发：
 
 ```yaml
   command.sin_wave:
     type: bool
-    expr:
-      any:
-        - [switch.mode=high, trigger.right, button.west]
-        - [keyboard.arm, keyboard.sin_wave]
+    inputs:
+      - when:
+          any:
+            - [crsf.button_group_b=dpad_up, trigger.right, button.west]
+            - [keyboard.arm, keyboard.sin_wave]
+        value: true
 ```
 
 这一步展示了框架上限：
@@ -396,15 +387,17 @@ sources:
       keyboard.sin_wave: {from: keyboard.key, key: "0"}
 
 controls:
-  keyboard.arm: {type: bool, source: keyboard.arm}
-  keyboard.sin_wave: {type: bool, source: keyboard.sin_wave}
+  keyboard.arm: {type: bool, inputs: [{source: keyboard.arm}]}
+  keyboard.sin_wave: {type: bool, inputs: [{source: keyboard.sin_wave}]}
 
   command.sin_wave:
     type: bool
-    expr:
-      any:
-        - [trigger.right, button.west]
-        - [keyboard.arm, keyboard.sin_wave]
+    inputs:
+      - when:
+          any:
+            - [trigger.right, button.west]
+            - [keyboard.arm, keyboard.sin_wave]
+        value: true
 
 outputs:
   edge:

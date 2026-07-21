@@ -20,7 +20,7 @@ sources:
       keyboard.sin_wave: {from: keyboard.key, key: "0"}
 
 controls:
-  keyboard.sin_wave: {type: bool, source: keyboard.sin_wave}
+  keyboard.sin_wave: {type: bool, inputs: [{source: keyboard.sin_wave}]}
 
 outputs:
   edge:
@@ -68,10 +68,12 @@ outputs:
 controls:
   command.sin_wave:
     type: bool
-    expr:
-      any:
-        - [trigger.right, button.west]
-        - [keyboard.sin_wave]
+    inputs:
+      - when:
+          any:
+            - [trigger.right, button.west]
+            - [keyboard.sin_wave]
+        value: true
         - [switch.mode=high, button.south]
 
 outputs:
@@ -89,7 +91,7 @@ controls:
   move.vx:
     type: analog
     mix: max_abs
-    sources:
+    inputs:
       - source: gamepad.left_y
         direction: -1
         curve: stick
@@ -139,7 +141,7 @@ cmd_vel = self.get_cmd_vel(ctx)
 controls:
   auto.vx:
     type: analog
-    source: auto.vx
+    inputs: [{source: auto.vx}]
 
 outputs:
   analog:
@@ -155,28 +157,11 @@ outputs:
 
 也可以反过来让自动优先。
 
-## 6. 三档开关模式选择
+## 6. 用 CRSF 按键组选择模式
 
-CRSF 的 CH15（默认映射为十字键左右）是三档轴，可用于模式选择：
-
-```yaml
-sources:
-  crsf:
-    type: crsf
-    signals:
-      crsf.dpad_x: {from: crsf.channel.15}
-
-controls:
-  switch.mode:
-    type: enum
-    source: crsf.dpad_x
-    default: middle
-    hysteresis: 0.03
-    positions:
-      low: [-1.0, -0.35]
-      middle: [-0.34, 0.34]
-      high: [0.35, 1.0]
-```
+默认配置将 CH8 解为 `crsf.button_group_b` enum。它的值分别是 `back`、`start`、
+`dpad_up`、`idle`、`dpad_down`、`dpad_left`、`dpad_right`；默认左右方向键用于 yaw，
+因此这里使用上方向键作为模式入口：
 
 使用：
 
@@ -184,7 +169,7 @@ controls:
 outputs:
   edge:
     - output: btn_10=1
-      when: [switch.mode=high]
+      when: [crsf.button_group_b=dpad_up]
 ```
 
 更安全的写法是组合确认：
@@ -192,7 +177,7 @@ outputs:
 ```yaml
 when:
   any:
-    - [switch.mode=high, button.west]
+    - [crsf.button_group_b=dpad_up, button.west]
 ```
 
 ## 7. level 保持和 edge 脉冲组合
@@ -401,7 +386,7 @@ controls:
   move.vx:
     type: analog
     mix: max_abs
-    sources:
+    inputs:
       - source: gamepad.left_y
         direction: -1
       - source: crsf.left_y
@@ -432,15 +417,15 @@ YAML 再解释：
 controls:
   link.good:
     type: bool
-    source: crsf.link_quality
     threshold: 0.5
+    inputs: [{source: crsf.link_quality}]
 
   command.enable_high_risk:
     type: bool
-    expr:
-      all:
-        - link.good
-        - switch.mode=high
+    inputs:
+      - when:
+          all: [link.good, switch.mode=high]
+        value: true
         - trigger.left
         - button.west
 ```

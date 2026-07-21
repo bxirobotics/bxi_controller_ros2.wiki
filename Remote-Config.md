@@ -206,22 +206,18 @@ sources:
       crsf.right_x:      {from: crsf.channel.4}   # CH4 / 右摇杆 X
       crsf.right_y:      {from: crsf.channel.5}   # CH5 / 右摇杆 Y
       crsf.trigger_left: {from: crsf.channel.6}   # CH6 / LT
-      crsf.a:            {from: crsf.channel.7}
-      crsf.b:            {from: crsf.channel.8}
-      crsf.x:            {from: crsf.channel.9}
-      crsf.y:            {from: crsf.channel.10}
-      crsf.lb:           {from: crsf.channel.11}
-      crsf.rb:           {from: crsf.channel.12}
-      crsf.start:        {from: crsf.channel.13}
-      crsf.stop:         {from: crsf.channel.14}  # Back
-      crsf.dpad_x:       {from: crsf.channel.15}
-      crsf.dpad_y:       {from: crsf.channel.16}
+      crsf.button_group_a: {from: crsf.channel.7} # A/B/X/Y 编码组
+      crsf.button_group_b: {from: crsf.channel.8} # LB/RB/Back/Start/D-pad 编码组
 ```
 
-- 默认 `xbox_default.yaml` 把 CH1..CH16 映射为虚拟 Xbox：左摇杆 X/Y、RT、
-  右摇杆 X/Y、LT、A/B/X/Y、LB/RB、Start/Back、十字键 X/Y。CH2 在 `move.vx`
-  绑定处反向；CH5 也是反向的右摇杆 Y 语义，但默认 MotionCommands 没有相机字段，
-  因而先作为 source 暴露，使用时在对应 control 添加 `direction: -1`。
+- 默认 `xbox_default.yaml` 把 CH1..CH8 映射为虚拟 Xbox。CH1/CH2 是左摇杆 X/Y，
+  CH3/CH6 是 RT/LT，CH4/CH5 是右摇杆 X/Y；CH2 在 `move.vx` 绑定处反向，CH5
+  使用时也应添加 `direction: -1`。CH7 是按键组 A：`200/400/600/800` 分别代表
+  A/B/X/Y，`992` 为空闲；CH8 是按键组 B：`200/400/600/800` 分别代表
+  LB/RB/Back/Start，`1180/1380/1580/1780` 分别代表 D-pad 上/下/左/右，`992` 为空闲。
+- CH7/CH8 在默认 YAML 中会先解为 `crsf.button_group_a`、`crsf.button_group_b`
+  enum，再通过 `inputs[].when` 派生 A/B/X/Y/LB/RB/Start/Back 的 bool control。D-pad 左、右
+  分别以 `+1`、`-1` 映射到 CRSF yaw；上、下仍保留为 enum，可按需绑定输出。
 - `crsf.channel.1` 到 `crsf.channel.16` 是 driver 写入的原始通道，默认按旧工程的
   `174..1811` 映射并限制到 `[-1, 1]`。业务含义只能由 YAML 中的语义 source 和
   control 决定。
@@ -304,7 +300,7 @@ controls:
   move.vx:
     type: analog
     mix: max_abs
-    sources:
+    inputs:
       - source: gamepad.left_y
         direction: -1
         curve: stick
@@ -318,10 +314,9 @@ controls:
 字段：
 
 - `type: analog`：连续模拟量。
-- `source`：单个 source。
-- `sources`：多个 source。
+- `inputs`：唯一的输入规则列表；旧 `source`、`sources`、`expr` 不再支持。
 - `mix: max_abs`：取绝对值最大的输入。
-- `mix: sum`：求和后限幅到 `[-1, 1]`。
+- `mix: sum`：求和；之后由 control 的 `min/max` 限制范围。
 - `mix: first_active`：按顺序取第一个非零输入。
 - `direction`：方向，`-1` 表示反向。
 - `scale`：缩放。
@@ -339,7 +334,7 @@ controls:
 
 ```yaml
 controls:
-  button.south: {type: bool, source: gamepad.a}
+  button.south: {type: bool, inputs: [{source: gamepad.a}]}
 ```
 
 模拟轴当按钮：
@@ -348,9 +343,9 @@ controls:
 controls:
   trigger.left:
     type: bool
-    source: gamepad.trigger_left
     threshold: 0.85
     hysteresis: 0.05
+    inputs: [{source: gamepad.trigger_left}]
 ```
 
 字段：
@@ -365,15 +360,21 @@ controls:
 
 ```yaml
 controls:
-  switch.mode:
+  switch.group_b:
     type: enum
-    source: crsf.dpad_x
-    default: middle
+    default: idle
     hysteresis: 0.03
+    inputs: [{source: crsf.button_group_b}]
     positions:
-      low: [-1.0, -0.35]
-      middle: [-0.34, 0.34]
-      high: [0.35, 1.0]
+      lb:         [-1.0, -0.846]
+      rb:         [-0.845, -0.602]
+      back:       [-0.601, -0.358]
+      start:      [-0.357, -0.118]
+      idle:       [-0.117, 0.114]
+      dpad_up:    [0.115, 0.351]
+      dpad_down:  [0.352, 0.596]
+      dpad_left:  [0.597, 0.841]
+      dpad_right: [0.842, 1.0]
 ```
 
 字段：
@@ -385,7 +386,7 @@ controls:
 判断 enum：
 
 ```yaml
-when: [switch.mode=high]
+when: [switch.group_b=dpad_right]
 ```
 
 或：
@@ -393,11 +394,11 @@ when: [switch.mode=high]
 ```yaml
 when:
   - equals:
-      control: switch.mode
-      value: high
+      control: switch.group_b
+      value: dpad_right
 ```
 
-### 6.4 派生 bool control
+### 6.4 条件值派生 control
 
 复杂组合键可以先定义成 `command.*`：
 
@@ -405,10 +406,12 @@ when:
 controls:
   command.sin_wave:
     type: bool
-    expr:
-      any:
-        - [trigger.right, button.west]
-        - [keyboard.sin_wave]
+    inputs:
+      - when:
+          any:
+            - [trigger.right, button.west]
+            - [keyboard.sin_wave]
+        value: true
 ```
 
 再在 outputs 里复用：
@@ -420,7 +423,26 @@ outputs:
       when: [command.sin_wave]
 ```
 
-默认配置可以保持简单。如果某个组合只用一次，也可以直接写在 `outputs.when` 里。
+`inputs` 还可把 enum 直接映射为模拟量，并使用 priority 抢占：
+
+```yaml
+crsf.yaw:
+  type: analog
+  mix: sum
+  inputs:
+    - when: [crsf.button_group_b=dpad_left]
+      value: 1.0
+      priority: 100
+    - when: [crsf.button_group_b=dpad_right]
+      value: -1.0
+      priority: 100
+```
+
+每次只有最高 priority 的激活规则组参与 `mix`；同组 `sum` 可让正负值抵消。`when` 支持递归
+`all/any/not`，并支持 `raw_range: {source: ..., min: ..., max: ...}`。默认 analog `alpha` 为 `1.0`；
+只有显式设置才平滑。
+
+如果某个组合只用一次，也可以直接写在 `outputs.when` 里。
 
 ## 7. outputs：写入 MotionCommands
 
@@ -638,7 +660,7 @@ keyboard.sin_wave: {from: keyboard.key, key: "0"}
 2. 在 `controls` 添加：
 
 ```yaml
-keyboard.sin_wave: {type: bool, source: keyboard.sin_wave}
+keyboard.sin_wave: {type: bool, inputs: [{source: keyboard.sin_wave}]}
 ```
 
 3. 在 `outputs.edge` 添加一个 `btn_N=value` 输出：

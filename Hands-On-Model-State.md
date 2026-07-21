@@ -363,7 +363,7 @@ control：
 
 ```yaml
 controls:
-  keyboard.wave_motion_event: {type: bool, source: keyboard.wave_motion}
+  keyboard.wave_motion_event: {type: bool, inputs: [{source: keyboard.wave_motion}]}
 ```
 
 output：

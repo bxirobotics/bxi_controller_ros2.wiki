@@ -91,20 +91,20 @@ sources:
 
 ```yaml
 controls:
-  keyboard.arm: {type: bool, source: keyboard.arm}
-  keyboard.sin_wave: {type: bool, source: keyboard.sin_wave}
-  keyboard.pause: {type: bool, source: keyboard.pause}
+  keyboard.arm: {type: bool, inputs: [{source: keyboard.arm}]}
+  keyboard.sin_wave: {type: bool, inputs: [{source: keyboard.sin_wave}]}
+  keyboard.pause: {type: bool, inputs: [{source: keyboard.pause}]}
 
   udp.button.a:
     type: bool
-    source: udp.a
     threshold: 0.5
+    inputs: [{source: udp.a}]
 
   udp.mode:
     type: enum
-    source: udp.mode
     default: middle
     hysteresis: 0.03
+    inputs: [{source: udp.mode}]
     positions:
       low: [-1.0, -0.35]
       middle: [-0.34, 0.34]
@@ -112,21 +112,25 @@ controls:
 
   command.sin_wave:
     type: bool
-    expr:
-      any:
-        - [keyboard.arm, keyboard.sin_wave]
-        - [trigger.left, trigger.right, button.west]
-        - [udp.mode=high, udp.button.a]
+    inputs:
+      - when:
+          any:
+            - [keyboard.arm, keyboard.sin_wave]
+            - [trigger.left, trigger.right, button.west]
+            - [udp.mode=high, udp.button.a]
+        value: true
 
   command.toggle_sin_pause:
     type: bool
-    expr:
-      any:
-        - [keyboard.pause]
-        - all:
-            - button.west
-            - released: shoulder.left
-            - released: shoulder.right
+    inputs:
+      - when:
+          any:
+            - [keyboard.pause]
+            - all:
+                - button.west
+                - released: shoulder.left
+                - released: shoulder.right
+        value: true
 ```
 
 这个例子教会你：简单组合用短数组，复杂条件用显式 `all`。`released` 这种 map 条件不要硬塞进一行短数组里，显式展开更稳。

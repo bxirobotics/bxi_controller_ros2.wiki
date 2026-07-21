@@ -45,7 +45,8 @@ sources:
       crsf.right_x:      {from: crsf.channel.4}   # CH4 / 右摇杆 X
       crsf.right_y:      {from: crsf.channel.5}   # CH5 / 右摇杆 Y
       crsf.trigger_left: {from: crsf.channel.6}   # CH6 / LT
-      # CH7..CH14 -> A, B, X, Y, LB, RB, Start, Back；CH15/CH16 -> D-pad X/Y
+      crsf.button_group_a: {from: crsf.channel.7} # A/B/X/Y 编码组
+      crsf.button_group_b: {from: crsf.channel.8} # LB/RB/Back/Start/D-pad 编码组
 ```
 
 命名建议：
@@ -53,12 +54,14 @@ sources:
 - raw signal 使用协议前缀，例如 `crsf.channel.1`、`udp.mode`。
 - 轴统一归一化到 `[-1, 1]`；按钮统一为 `0.0 / 1.0`。
 - CRSF driver 将完整帧中的 16 路通道分别写入 `crsf.channel.1` 到
-  `crsf.channel.16`；默认 YAML 将它们命名为虚拟 Xbox 输入。通道业务含义应留在
-  YAML `controls` 中。
+  `crsf.channel.16`；默认 YAML 使用 CH1..CH6 作为连续 Xbox 输入，并把 CH7/CH8
+  命名为离散编码按键组。CH7 的 `200/400/600/800` 表示 A/B/X/Y；CH8 的
+  `200/400/600/800` 表示 LB/RB/Back/Start，`1180/1380/1580/1780` 表示 D-pad
+  上/下/左/右；`992` 都表示空闲。通道业务含义应留在 YAML `controls` 中。
 - `device` 是通用设备路径；`baud_rate`、`port` 等标量放在 `InputDeviceConfig.options`。
 
-之后再在 `controls` 中引用 `crsf.left_x`、`crsf.a` 等 source。业务输出不应出现在
-driver 中。
+之后再在 `controls` 中引用 `crsf.left_x`、`crsf.button_group_a` 等 source。业务输出
+不应出现在 driver 中。
 
 ## 3. 文件结构
 

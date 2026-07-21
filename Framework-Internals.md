@@ -68,8 +68,8 @@ YAML::LoadFile
 - control 类型是否合法。
 - curve 引用是否存在。
 - source 引用是否存在。
-- expr 是否只用于 bool control。
-- expr 是否成环。
+- `inputs` 规则类型、value 类型和 mix 是否匹配。
+- 条件引用、raw_range 引用和条件依赖是否成环。
 - output 字段是否被支持。
 - binding 是否引用未知 control。
 - system output 是否引用未知 system action。
@@ -233,31 +233,33 @@ refresh_controls()
 ```yaml
 command.flip:
   type: bool
-  expr:
-    any:
-      - [trigger.left, button.west]
+  inputs:
+    - when:
+        any:
+          - [trigger.left, button.west]
+      value: true
 ```
 
-如果 expr 依赖成环，加载配置时会报错。
+如果 `inputs[].when` 依赖成环，加载配置时会报错。
 
 analog control 计算：
 
 ```text
-读取 sources
-  -> source direction/scale/offset
+读取 inputs 中最高 priority 的激活规则组
+  -> source direction/scale/offset 或条件 value
   -> source curve/deadzone/expo
-  -> mix
+  -> type 对应的 mix
   -> control invert
   -> control curve/expo
   -> control deadzone
-  -> min/max 映射
+  -> min/max 限幅
   -> alpha 低通
 ```
 
 bool control 计算：
 
 ```text
-raw >= threshold +/- hysteresis
+每个 raw source 先以 threshold +/- hysteresis 转为 bool，再按 any/all/first_active 合并
 ```
 
 enum control 计算：
