@@ -1,289 +1,314 @@
-# 自定义过渡行为
+# 自定义过渡
 
-过渡行为负责状态切换过程中电机目标怎么输出。常见需求：
+过渡插件负责状态切换期间如何生成电机目标。每种过渡是一个独立类和独立 Python 文件，由框架自动发现。
 
-- 退出旧状态时保持上一帧电机目标。
-- 进入新状态时先对齐新状态第一帧。
-- `kp` 从 0 缓慢增加，避免突然硬切。
-- 某些动作需要自定义姿态插值或特殊收尾。
-
-## 1. 状态切换生命周期
-
-状态机切换时调用顺序：
+相关路径：
 
 ```text
-旧状态.on_exit(ctx)
-新状态.on_prepare_enter(ctx, from_state, transition)
-
-过渡期间每个周期：
-  旧状态.on_exit_transition(ctx, to_state, exit_progress, transition)
-  新状态.on_enter_transition(ctx, from_state, enter_progress, transition)
-
-过渡结束：
-  新状态.on_transition_commit(ctx, from_state, transition)
+bxi_example_py_elf3/transitions/          # 一种过渡一个文件
+bxi_example_py_elf3/utils/transition_core.py  # 共享类型、协议和插件基础设施
 ```
 
-注意：进入侧在退出侧之后调用。如果两边都写 `ctx.set_motor_target()`，进入侧通常会覆盖退出侧。
+新增过渡不需要修改状态机、注册表、`__init__.py` 或构建脚本。
 
-建议：
+## 1. 生命周期
 
-- 退出侧负责保存、保持、收尾。
-- 进入侧负责真正的过渡目标。
+请求 `source -> target` 时：
 
-## 2. TransitionProfile 字段
+```text
+plan.validate_states(source, target)
+target.on_prepare(ctx, source)
+plan.create_session(ctx, source, target)
 
-YAML：
+每个控制周期：
+session.update(ctx, dt)
 
-```yaml
-transition_profiles:
-  first_frame_switch:
-    exit_duration: 0.02
-    enter_duration: 0.1
-    exit_behavior: hold_last_motor
-    enter_behavior: first_frame_ramp_kp
-    data:
-      kp_start: zero
-      kd_start: target
+完成后：
+source.on_exit(ctx)
+current = target
+target.on_enter(ctx)
 ```
 
-Python 数据结构：
+过渡期间 `source` 仍是当前状态。安全 event 可以中断活动过渡：
+
+```text
+target.on_prepare_cancel(ctx, source)
+```
+
+Session 创建或执行抛出异常时也会走取消回调，当前状态仍保持为源状态。
+
+零时长 Session 会执行一次 `update(ctx, 0.0)` 后提交，而不是完全跳过执行。
+
+## 2. 最小过渡插件
+
+新建：
+
+```text
+bxi_example_py_elf3/transitions/fixed_hold.py
+```
 
 ```python
-TransitionProfile(
-    name="first_frame_switch",
-    duration=0.1,
-    exit_duration=0.02,
-    enter_duration=0.1,
-    exit_behavior="hold_last_motor",
-    enter_behavior="first_frame_ramp_kp",
-    data={"kp_start": "zero", "kd_start": "target"},
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import TYPE_CHECKING
+
+from bxi_example_py_elf3.utils.transition_core import (
+    ConfigReader,
+    MotorFrame,
+    SingleClassTransition,
 )
+
+if TYPE_CHECKING:
+    from bxi_example_py_elf3.bxi_example_demo import BxiExample
+    from bxi_example_py_elf3.utils.state_machine import StateBehavior
+
+
+class FixedHoldTransition(SingleClassTransition):
+    type_name = "fixed_hold"
+
+    def __init__(self, name: str, duration: float):
+        super().__init__(name, duration)
+        self._frame: MotorFrame | None = None
+
+    @classmethod
+    def from_config(
+        cls,
+        name: str,
+        raw: Mapping[str, object],
+    ) -> "FixedHoldTransition":
+        reader = ConfigReader(raw, name)
+        duration = reader.float("duration", minimum=0.0)
+        reader.finish()
+        return cls(name, duration)
+
+    def on_start(
+        self,
+        ctx: "BxiExample",
+        from_state: "StateBehavior[BxiExample]",
+        to_state: "StateBehavior[BxiExample]",
+    ) -> None:
+        self._frame = MotorFrame.create(ctx.pos_last, ctx.kp_last, ctx.kd_last)
+
+    def apply(self, ctx: "BxiExample", dt: float, progress: float) -> None:
+        frame = self._frame
+        if frame is None:
+            raise RuntimeError("fixed hold transition has not started")
+        ctx.set_motor_target(frame.qpos, frame.kp, frame.kd)
 ```
 
-`data` 是行为私有数据。状态机不解释它，只负责合并和传递。
+启动时自动发现模块，并把 `type_name = "fixed_hold"` 注册为 YAML 的 `type`。
 
-## 3. 内置机器人过渡行为
+## 3. 配置和使用
 
-当前 `utils/robot_state_base.py` 中有：
-
-- `hold_last_motor`：保持上一帧电机目标。
-- `first_frame_ramp_kp`：目标角度使用新状态第一帧，`kp/kd` 随 `progress` 增大。
-- `dual_running_blend`：旧状态和新状态都继续生成电机目标，然后把两边的 `(qpos, kp, kd)` 按进入进度混合输出。
-
-`first_frame_ramp_kp` 会调用目标状态的：
-
-```python
-get_first_frame(ctx)
-```
-
-如果目标状态没有第一帧，就退化成保持上一帧目标。
-
-`dual_running_blend` 会调用状态的：
-
-```python
-get_transition_frame(ctx, role, transition)
-```
-
-`RobotControlState` 的默认实现会调用：
-
-```python
-get_motor_frame(ctx, ctx.dt, True)
-```
-
-所以推荐把“计算一帧电机目标”的代码放进 `get_motor_frame()`，让 `on_update()` 和 `dual_running_blend` 共用。`get_motor_frame()` 和 `get_transition_frame()` 只返回 `(qpos, kp, kd)`，不要调用 `ctx.set_motor_target()`，也不要请求切状态。
-
-常用配置：
+声明 profile：
 
 ```yaml
 transition_profiles:
-  dual_running_blend:
-    duration: 0.3
-    exit_behavior: none
-    enter_behavior: dual_running_blend
-    data:
-      curve: smoothstep
-      run_from: true
-      run_to: true
-      from_fallback: last_motor
-      to_fallback: first_frame
+  my_hold:
+    type: fixed_hold
+    duration: 0.1
 ```
 
-字段含义：
-
-- `curve`：混合曲线，支持 `linear`、`smoothstep`、`smootherstep`。
-- `run_from`：是否运行旧状态并采样，默认 `true`。
-- `run_to`：是否运行新状态并采样，默认 `true`。
-- `from_fallback`：旧状态采样不到时的退路，默认 `last_motor`。
-- `to_fallback`：新状态采样不到时的退路，默认 `first_frame`。
-
-fallback 可选：
-
-- `last_motor` / `hold_last_motor`：上一帧实际发给电机的目标。
-- `first_frame`：目标状态 `get_first_frame(ctx)`。
-- `none`：没有退路，另一侧有帧就直接用另一侧。
-
-`dual_running_blend` 的目标状态会在过渡期间提前运行。提交进入时，`RobotControlState.on_transition_commit()` 会跳过重复的 `on_enter()`，避免目标状态在过渡结束瞬间重新回到第一帧。
-
-目标状态第一次被采样前会调用 `on_transition_runtime_enter(ctx, transition)`。默认实现会调用 `on_enter(ctx)`，如果目标状态过渡采样前需要特殊初始化，可以重写这个接口。
-
-注意：状态机仍沿用现有生命周期，旧状态的 `on_exit()` 会在过渡开始时调用。当前内置状态的 `on_exit()` 只保存上一状态电机信息，不会销毁模型，所以仍可被采样。如果你自己写的状态要用 `dual_running_blend`，不要在 `on_exit()` 里释放过渡采样还需要的模型、缓存或动作数据。
-
-## 4. 什么时候改 utils/robot_state_base.py
-
-通用行为放在：
-
-```text
-src/bxi_example_py_elf3/bxi_example_py_elf3/utils/robot_state_base.py
-```
-
-适合放这里的行为：
-
-- 多个状态都会用。
-- 和机器人电机目标结构有关。
-- 不依赖某个具体动作的数据文件。
-
-例如新增一个通用 `first_frame_blend_pos_and_gain`。
-
-## 5. 什么时候写在具体状态类里
-
-只服务某个状态的行为，直接写在状态类里：
-
-```python
-from bxi_example_py_elf3.utils.state_machine import StateBehavior, TransitionProfile
-
-
-def on_enter_transition(
-    self,
-    ctx: BxiExample,
-    from_state: StateBehavior[BxiExample],
-    progress: float,
-    transition: TransitionProfile,
-) -> None:
-    if transition.enter_behavior != "sin_wave_blend":
-        super().on_enter_transition(ctx, from_state, progress, transition)
-        return
-
-    alpha = min(max(float(progress), 0.0), 1.0)
-    qpos = ctx.joint_nominal_pos.copy()
-    qpos[self.joint] += self.amplitude * alpha
-    kp = ctx.joint_kp * alpha
-    ctx.set_motor_target(qpos, kp, ctx.joint_kd)
-```
-
-YAML：
+使用 profile：
 
 ```yaml
-transition_profiles:
-  sin_wave_blend:
-    enter_duration: 0.3
-    enter_behavior: sin_wave_blend
+transitions:
+  on_event:
+    normal_event:
+      to: normal
+      transition: my_hold
 ```
 
-## 6. 使用 data 配行为参数
-
-不要为了一个行为把专用字段加进 `TransitionProfile`。把行为参数放到 `data`。
-
-YAML：
-
-```yaml
-transition_profiles:
-  sin_wave_blend:
-    enter_duration: 0.3
-    enter_behavior: sin_wave_blend
-    data:
-      kp_start_ratio: 0.1
-      target_offset: 0.2
-```
-
-状态代码：
-
-```python
-kp_start_ratio = float(transition.data.get("kp_start_ratio", 0.0))
-target_offset = float(transition.data.get("target_offset", 0.0))
-```
-
-好处：
-
-- `utils/state_machine.py` 不膨胀。
-- 不同行为可以有自己的参数。
-- YAML 可读。
-
-## 7. inline transition 覆盖参数
-
-预设：
-
-```yaml
-transition_profiles:
-  first_frame_switch:
-    exit_duration: 0.02
-    enter_duration: 0.1
-    exit_behavior: hold_last_motor
-    enter_behavior: first_frame_ramp_kp
-    data:
-      kp_start: zero
-      kd_start: target
-```
-
-某个转移单独覆盖：
-
-```yaml
-recover:
-  to: recover
-  transition:
-    name: recover_long_entry
-    base: first_frame_switch
-    enter_duration: 1.0
-```
-
-也可以覆盖 `data`：
+也可以直接内联：
 
 ```yaml
 transition:
-  base: first_frame_switch
-  enter_duration: 0.5
-  data:
-    kp_start: current
+  type: fixed_hold
+  duration: 0.1
 ```
 
-## 8. 调试过渡信息
+如果需要基于 profile 覆盖：
 
-状态机信息话题：
-
-```bash
-ros2 topic echo /simulation/state_machine_info
+```yaml
+transition:
+  profile: my_hold
+  duration: 0.3
 ```
 
-过渡中会看到：
+## 4. ConfigReader
+
+`ConfigReader` 提供有类型的字段读取：
+
+```python
+duration = reader.float("duration", minimum=0.0)
+enabled = reader.boolean("enabled", default=True)
+curve = reader.literal(
+    "curve",
+    ("linear", "smoothstep"),
+    default="smoothstep",
+)
+steps = reader.mappings("steps")
+reader.finish()
+```
+
+`finish()` 会拒绝未读取字段。新增插件应始终调用它，让 YAML 拼写错误在启动时暴露。
+
+## 5. Plan 和 Session
+
+多数过渡直接继承 `SingleClassTransition`：
+
+- 配置编译后得到一个不可运行的 plan 原型。
+- 每次切换使用浅复制创建独立 Session。
+- `on_start()` 保存本次切换的运行数据。
+- `apply()` 每周期输出。
+- `duration`、`elapsed`、`progress` 已由基类实现。
+
+不要在 `from_config()` 中读取 `ctx` 或状态实例；它只负责验证配置。
+
+复杂过渡可以直接继承 `TransitionPlugin`，自行返回实现 `TransitionPlan` 和 `TransitionSession` 的强类型对象。仍然只需添加一个插件文件。
+
+## 6. 状态能力
+
+过渡不应要求所有状态实现专用函数。只让真正使用该过渡的状态实现一个可选 Protocol。
+
+### 6.1 共享能力
+
+当前共享能力位于 `transition_core.py`：
+
+```python
+class EntryFrameProvider(Protocol):
+    def get_entry_frame(self, ctx: BxiExample) -> MotorFrame:
+        ...
+
+
+class RunningFrameProvider(Protocol):
+    def sample_running_frame(
+        self,
+        ctx: BxiExample,
+        dt: float,
+        *,
+        advance: bool,
+    ) -> MotorFrame | None:
+        ...
+```
+
+状态只在需要时继承并实现：
+
+```python
+class SinWaveState(RobotControlState, EntryFrameProvider):
+    def get_entry_frame(self, ctx: BxiExample) -> MotorFrame:
+        return self._motor_frame(self.target, ctx.joint_kp, ctx.joint_kd)
+
+    def on_update(self, ctx: BxiExample, dt: float) -> None:
+        ctx.set_motor_target(self.target, ctx.joint_kp, ctx.joint_kd)
+```
+
+过渡在图加载时验证：
+
+```python
+def validate_states(self, from_state, to_state) -> None:
+    require_entry_frame_provider(to_state)
+```
+
+在 Session 启动时得到已收窄类型：
+
+```python
+provider = require_entry_frame_provider(to_state)
+self._target = provider.get_entry_frame(ctx)
+```
+
+### 6.2 某个插件独有的能力
+
+如果能力只属于一个新插件，把 Protocol 和插件放在同一个文件，不要修改 `RobotControlState` 或公共核心：
+
+```python
+from abc import abstractmethod
+from typing import Protocol, runtime_checkable
+
+
+@runtime_checkable
+class ContactFrameProvider(Protocol):
+    @abstractmethod
+    def get_contact_frame(self, ctx: "BxiExample") -> MotorFrame:
+        ...
+```
+
+需要使用它的状态显式实现：
+
+```python
+class ContactState(RobotControlState, ContactFrameProvider):
+    def get_contact_frame(self, ctx: BxiExample) -> MotorFrame:
+        return self._motor_frame(ctx.target_pos, ctx.joint_kp, ctx.joint_kd)
+
+    def on_update(self, ctx: BxiExample, dt: float) -> None:
+        ...
+```
+
+插件使用 `isinstance(to_state, ContactFrameProvider)` 检查并收窄类型。没有使用该插件的状态不需要知道这个函数。
+
+多种插件开始共用同一能力时，再把 Protocol 提升到 `transition_core.py`。
+
+## 7. 当前插件
+
+```text
+transitions/instant.py
+transitions/hold.py
+transitions/entry_gain_ramp.py
+transitions/running_blend.py
+transitions/sequence.py
+```
+
+它们都通过同一自动发现机制加载，没有“内置过渡”分支。
+
+## 8. 组合过渡
+
+`sequence` 可以复用任何已发现插件：
+
+```yaml
+transition_profiles:
+  safe_entry:
+    type: sequence
+    steps:
+      - type: hold
+        duration: 0.02
+      - type: entry_gain_ramp
+        duration: 0.8
+        kp_from: zero
+        kd_from: target
+```
+
+每个子 Session 在轮到它时才创建，避免提前获取尚未准备好的运行数据。
+
+## 9. 快照
+
+插件默认快照包含：
 
 ```json
 {
-  "mode": "transition",
-  "transition": {
-    "from": {"name": "normal"},
-    "to": {"name": "sin_wave"},
-    "profile": "first_frame_switch",
-    "progress": 0.5,
-    "exit_progress": 1.0,
-    "enter_progress": 0.5,
-    "enter_behavior": "first_frame_ramp_kp",
-    "data": {"kp_start": "zero"}
-  }
+  "name": "my_hold",
+  "type": "fixed_hold",
+  "duration": 0.1
 }
 ```
 
-如果过渡效果不对，优先检查：
+自定义字段通过 `config_snapshot()` 暴露：
 
-- `transition` 是否真的是你期望的 profile。
-- `enter_duration` 是否被 inline 覆盖。
-- 目标状态是否实现 `get_first_frame()`。
-- 自定义行为名是否拼写一致。
-- 行为是否调用了 `super()` 处理未知 behavior。
+```python
+def config_snapshot(self) -> dict[str, object]:
+    return {"curve": self._curve}
+```
 
-## 9. 设计建议
+不要把 Session 临时数据放入配置快照。
 
-- 常用过渡做成 profile。
-- 个别状态的小差异用 inline transition。
-- 行为专用参数放 `data`。
-- 通用行为放 `utils/robot_state_base.py`。
-- 状态专属行为放状态类。
-- 不要在 `utils/state_machine.py` 里写机器人电机细节。
+## 10. 新增过渡检查清单
+
+1. 在 `bxi_example_py_elf3/transitions/` 添加一个文件。
+2. 定义唯一的 `type_name`。
+3. 用 `ConfigReader` 读取并严格验证配置。
+4. 实现 `apply()`；需要运行数据时实现 `on_start()`。
+5. 需要状态能力时实现 `validate_states()` 和对应 Protocol。
+6. 在 YAML 中增加 profile 或直接内联使用。
+7. 启动时确认没有重复 type、未知字段或能力错误。
+
+无需编辑其他注册代码。

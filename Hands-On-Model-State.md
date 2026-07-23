@@ -1,129 +1,47 @@
-# 手把手 2：从零添加模型动作状态
+# 手把手 2：把模型动作封装成状态
 
-上一课的 `SinWaveState` 不依赖模型，适合理解状态机。真实动作通常会依赖：
+本课把一个有 timestep 的动作 policy 封装成强类型状态，并支持预热、进入帧、运行帧采样、暂停和自动返回。
 
-```text
-data/*.npz
-data/*.onnx
-```
+## 1. 先给 policy 明确类型
 
-本课用一个具体例子：
-
-```text
-wave_motion
-WaveMotionState
-```
-
-它代表一个由 `.npz` 动作数据和 `.onnx` 策略模型驱动的动作状态。
-
-这一课仍然保持低门槛：**状态类继续直接写在 `robot_states.py` 里**。不新建 `states/` 子包，不新建 `wave_motion_state.py`，不改 `setup.py`。
-
-## 0. 最终会改哪些文件
-
-新增或放入模型文件：
-
-```text
-src/bxi_example_py_elf3/data/wave_motion.npz
-src/bxi_example_py_elf3/data/wave_motion.onnx
-```
-
-修改文件：
-
-```text
-src/bxi_example_py_elf3/bxi_example_py_elf3/bxi_example_demo.py
-src/bxi_example_py_elf3/bxi_example_py_elf3/robot_states.py
-src/bxi_example_py_elf3/config/elf3_state_machine.yaml
-src/remote_controller/config/xbox_default.yaml
-```
-
-如果这个动作属于内部高危动作，还会修改：
-
-```text
-src/bxi_example_py_elf3/config/release_protection.yaml
-```
-
-## 1. 放入模型和动作数据
-
-把文件放到：
-
-```text
-src/bxi_example_py_elf3/data/wave_motion.npz
-src/bxi_example_py_elf3/data/wave_motion.onnx
-```
-
-`data/` 目录里的文件会被当前 package 安装逻辑自动安装到 `share/bxi_example_py_elf3/data`，所以这里不需要改 `setup.py`。
-
-## 2. 在 BxiExample 里声明模型路径并加载 policy
-
-打开：
-
-```text
-src/bxi_example_py_elf3/bxi_example_py_elf3/bxi_example_demo.py
-```
-
-找到 `load_models()`。当前工程不再通过 launch 的 `npz_file_dict` / `onnx_file_dict` 传模型路径，而是在 `load_models()` 里用 `model_file()` 直接声明：
+不要让 `_policy()` 返回 `Any`。如果状态可能使用多种 policy，用联合类型：
 
 ```python
-self.withoutarm: HumanoidGaitPolicyLiteIsaaclab = HumanoidGaitPolicyLiteIsaaclab(
-    model_file("isaaclab_model/withoutarm.onnx")
-)
+if TYPE_CHECKING:
+    from bxi_example_py_elf3.inference.beyondmimic import (
+        DanceMotionPolicyGravityIsaaclab,
+        DanceMotionPolicyGravityIsaaclabV3,
+        DanceMotionPolicyMjlab,
+    )
+
+    MotionPolicy: TypeAlias = (
+        DanceMotionPolicyMjlab
+        | DanceMotionPolicyGravityIsaaclab
+        | DanceMotionPolicyGravityIsaaclabV3
+    )
 ```
 
-添加：
+## 2. 状态实现
 
 ```python
-self.wave_motion = DanceMotionPolicyGravityIsaaclab(
-    model_file("wave_motion.npz"),
-    model_file("wave_motion.onnx"),
-    start_frame=0,
-)
-```
-
-为什么这里用 `DanceMotionPolicyGravityIsaaclab`：
-
-- 它已经在当前文件 import。
-- 它接收 `.npz` 和 `.onnx`。
-- 它有 `timestep`、`start_frame`、`end_frame`。
-- 它有 `inference_step()`、`target_dof_pos`、`kps`、`kds`。
-
-如果你的模型使用其他已有推理类，也可以替换这里的 policy 类型；状态类里要按该 policy 的实际接口取 `target_dof_pos`、`kp/kd`、播放帧和结束帧。
-
-## 3. 在 robot_states.py 里添加 WaveMotionState
-
-打开：
-
-```text
-src/bxi_example_py_elf3/bxi_example_py_elf3/robot_states.py
-```
-
-推荐把 `WaveMotionState` 放在 `DanceState` 附近，因为它们都是模型动作状态。
-
-直接添加：
-
-```python
-class WaveMotionState(RobotControlState):
-    def __init__(
-        self,
-        name: str,
-        state_id: int,
-        policy_attr: str = "wave_motion",
-        reset_on_finish: bool = True,
-    ):
+class WaveMotionState(
+    RobotControlState,
+    EntryFrameProvider,
+    RunningFrameProvider,
+):
+    def __init__(self, name: str, state_id: int, policy_attr: str):
         super().__init__(name, state_id)
         self.policy_attr = policy_attr
-        self.reset_on_finish = reset_on_finish
         self.playing = True
 
-    def _policy(self, ctx: BxiExample) -> Any:
-        return getattr(ctx, self.policy_attr)
+    def _policy(self, ctx: BxiExample) -> "MotionPolicy":
+        return cast("MotionPolicy", getattr(ctx, self.policy_attr))
 
-    def on_prepare_enter(
+    def on_prepare(
         self,
         ctx: BxiExample,
         from_state: StateBehavior[BxiExample],
-        transition: TransitionProfile,
     ) -> None:
-        super().on_prepare_enter(ctx, from_state, transition)
         policy = self._policy(ctx)
         policy.timestep = policy.start_frame
         if hasattr(policy, "timeinit"):
@@ -137,18 +55,22 @@ class WaveMotionState(RobotControlState):
         if hasattr(policy, "timeinit"):
             policy.timeinit = 0.0
 
-    def get_first_frame(self, ctx: BxiExample) -> Optional[MotorFrame]:
+    def get_entry_frame(self, ctx: BxiExample) -> MotorFrame:
         policy = self._policy(ctx)
         qpos = getattr(policy, "target_dof_pos", None)
         if qpos is None:
             qpos = getattr(policy, "default_dof_pos", None)
         if qpos is None:
-            return None
+            raise ValueError(f"state '{self.name}' policy has no entry position")
         return self._motor_frame(qpos, policy.kps, policy.kds)
 
-    def get_motor_frame(
-        self, ctx: BxiExample, dt: float, on_translation: bool
-    ) -> Optional[MotorFrame]:
+    def sample_running_frame(
+        self,
+        ctx: BxiExample,
+        dt: float,
+        *,
+        advance: bool,
+    ) -> MotorFrame | None:
         policy = self._policy(ctx)
         if policy.timestep > policy.end_frame:
             return None
@@ -160,20 +82,18 @@ class WaveMotionState(RobotControlState):
             ctx.current_omega,
         )
 
-        if self.playing and not on_translation:
-            policy.timestep += 50 * dt
-
+        if self.playing and advance:
+            policy.timestep += 50.0 * dt
         return self._motor_frame(qpos, policy.kps, policy.kds)
 
     def on_update(self, ctx: BxiExample, dt: float) -> None:
+        policy = self._policy(ctx)
+
         if ctx.is_orientation_unsafe(ctx.current_quat_xyzw):
             ctx.request_state("zero_torque", trigger="safety")
             return
 
-        policy = self._policy(ctx)
         if policy.timestep > policy.end_frame:
-            if self.reset_on_finish:
-                policy.timestep = policy.start_frame
             ctx.request_state(
                 "normal",
                 trigger=f"{self.name}_finished",
@@ -181,42 +101,29 @@ class WaveMotionState(RobotControlState):
             )
             return
 
-        frame = self.get_motor_frame(ctx, dt, False)
-        if frame is not None:
-            ctx.set_motor_target(*frame)
+        self._apply_frame(
+            ctx,
+            self.sample_running_frame(ctx, dt, advance=True),
+        )
 
     def on_action(self, ctx: BxiExample, action_name: str) -> bool:
         if action_name != "toggle_motion_pause":
             return False
-
         self.playing = not self.playing
         return True
 ```
 
-这段代码使用的 `Any`、`Optional`、`MotorFrame`、`RobotControlState`、`StateBehavior`、`TransitionProfile` 在当前 `robot_states.py` 顶部已经有，不需要额外新建文件或导入子包。
+## 3. 为什么准备和进入都要设置 timestep
 
-这个状态类展示了真实动作状态常见结构：
+- `on_prepare()` 在 Session 创建前预热模型，让进入帧可用。
+- 活动过渡可能被中断，因此准备不等于正式进入。
+- `on_enter()` 在过渡成功提交后建立正式状态运行起点。
+- 如果准备分配了临时资源，在 `on_prepare_cancel()` 中释放。
 
-- `policy_attr` 指向 `ctx.wave_motion`。
-- `on_prepare_enter()` 预热模型。
-- `on_enter()` 重置 timestep。
-- `get_first_frame()` 给过渡态使用。
-- `get_motor_frame()` 只负责计算电机帧；`on_translation=True` 表示过渡采样中，通常不要推进播放帧。
-- `on_update()` 做安全检查、播放结束检查和输出。
-- `on_action()` 支持暂停。
-
-### 如果模型需要速度输入
-
-有些模型的推理接口需要 `cmd_vel`。这种状态不要直接读 `ctx.raw_cmd_vel`，而是在状态里调用 `self.get_cmd_vel(ctx)`：
+## 4. 模型需要速度输入
 
 ```python
-def on_prepare_enter(
-    self,
-    ctx: BxiExample,
-    from_state: StateBehavior[BxiExample],
-    transition: TransitionProfile,
-) -> None:
-    super().on_prepare_enter(ctx, from_state, transition)
+def on_prepare(self, ctx: BxiExample, from_state) -> None:
     policy = self._policy(ctx)
     policy.timestep = policy.start_frame
     ctx.preheat_model(
@@ -224,290 +131,88 @@ def on_prepare_enter(
         with_cmd_vel=True,
         cmd_vel=self.get_cmd_vel(ctx),
     )
-
-def get_motor_frame(
-    self, ctx: BxiExample, dt: float, on_translation: bool
-) -> Optional[MotorFrame]:
-    policy = self._policy(ctx)
-    cmd_vel = self.get_cmd_vel(ctx)
-    qpos = policy.inference_step(
-        ctx.current_q,
-        ctx.current_dq,
-        ctx.current_quat_wxyz,
-        ctx.current_omega,
-        cmd_vel,
-    )
-    return self._motor_frame(qpos, policy.kps, policy.kds)
 ```
 
-并在状态 YAML 里声明：
-
-```yaml
-  wave_motion:
-    behavior: WaveMotionState
-    speed_profile: normal
-```
-
-没有 `speed_profile` 时，`get_cmd_vel(ctx)` 会返回零速度。
-
-如果这个模型还需要状态私有的速度滤波，不要重写 `get_cmd_vel()`，而是重写：
+运行采样中同样调用状态自己的速度接口：
 
 ```python
-def process_cmd_vel(
-    self,
-    ctx: BxiExample,
-    cmd_vel: np.ndarray,
-) -> Optional[np.ndarray]:
-    cmd_vel[1] = 0.0
-    return cmd_vel
+cmd_vel = self.get_cmd_vel(ctx)
+qpos, _ = policy.inference_step(
+    ctx.current_q,
+    ctx.current_dq,
+    ctx.current_quat_wxyz,
+    ctx.current_omega,
+    cmd_vel,
+)
 ```
 
-`get_cmd_vel()` 会自动把返回值写入 `ctx.current_cmd_vel`。
+不要直接读取原始遥控器字段，否则会绕过 `speed_profile`。
 
-### 如果模型状态需要额外订阅
-
-例如模型状态要订阅一个外部播放速度、目标点或动作选择话题，实现 `on_bind(ctx)`：
-
-```python
-def on_bind(self, ctx: BxiExample) -> None:
-    self.selector_sub = ctx.create_subscription(
-        String,
-        "wave_motion_selector",
-        self._selector_callback,
-        10,
-    )
-
-def _selector_callback(self, msg: String) -> None:
-    self.selected_clip = msg.data
-```
-
-`on_bind(ctx)` 只执行一次，适合创建 ROS 订阅、client 或 timer。`__init__()` 里只放 `policy_attr`、`playing` 这类普通私有变量。
-
-如果使用上面的 `String` 示例，记得在 `robot_states.py` 顶部加：
-
-```python
-from std_msgs.msg import String
-```
-
-## 4. 在状态机中注册状态
-
-打开：
-
-```text
-src/bxi_example_py_elf3/config/elf3_state_machine.yaml
-```
-
-添加 event：
-
-```yaml
-remote_events:
-  wave_motion_event:
-    slot: <unused_motion_command_slot>
-    value: <unused_value>
-```
-
-在 `normal` 中添加入口：
+## 5. YAML
 
 ```yaml
 states:
-  normal:
-    transitions:
-      on_event:
-        wave_motion_event:
-          to: wave_motion
-          transition: first_frame_switch
-```
-
-添加状态：
-
-```yaml
   wave_motion:
     behavior: WaveMotionState
     params:
       policy_attr: wave_motion
-      reset_on_finish: true
     transitions:
       on_event:
         normal_event:
           to: normal
-          transition: first_frame_switch
+          transition: soft_switch
         zero_torque_event: zero_torque
         toggle_dance_pause_event:
           action: toggle_motion_pause
 ```
 
-注意：
-
-- `behavior: WaveMotionState` 必须和 Python 类名一致。
-- `params.policy_attr: wave_motion` 表示状态会访问 `ctx.wave_motion`。
-- `ctx.wave_motion` 来自上一节在 `BxiExample` 里添加的 `self.wave_motion = ...`。
-
-## 5. 绑定遥控器入口
-
-打开：
-
-```text
-src/remote_controller/config/xbox_default.yaml
-```
-
-键盘 source：
+入口边：
 
 ```yaml
-sources:
-  keyboard:
-    signals:
-      keyboard.wave_motion: {from: keyboard.key, key: "v"}
+wave_motion_event:
+  to: wave_motion
+  transition: first_frame_switch
 ```
 
-control：
+## 6. 使用运行混合
+
+由于状态实现了两个能力，可以使用：
 
 ```yaml
-controls:
-  keyboard.wave_motion_event: {type: bool, inputs: [{source: keyboard.wave_motion}]}
+wave_motion_event:
+  to: wave_motion
+  transition: dual_running_blend
 ```
 
-output：
+是否推进 policy 由 profile 的 `advance_from` / `advance_to` 决定。状态必须保证 `advance=False` 时不增加 timestep。
 
-```yaml
-outputs:
-  level:
-    - output: <unused_motion_command_slot>=<unused_value>
-      when: [keyboard.wave_motion_event]
-```
+## 7. 调试
 
-现在按键盘 `v` 会触发：
+进入能力错误：
 
-```text
-keyboard.wave_motion
-  -> <unused_motion_command_slot>=<unused_value>
-  -> remote_events.wave_motion_event
-  -> normal 切到 wave_motion
-```
+- 检查状态是否继承并实现 `EntryFrameProvider`。
+- 检查预热后 `target_dof_pos` 或 `default_dof_pos` 是否存在。
 
-## 6. 编译并验证
+动作重复推进：
 
-编译：
+- 检查 `advance=False` 路径。
+- 确认只有 `advance=True` 时增加 timestep。
 
-```bash
-colcon build --symlink-install --packages-select bxi_example_py_elf3 remote_controller
-```
+动作结束不返回：
 
-加载：
+- 检查 `end_frame` 与 `timestep`。
+- 检查 pause action 是否让 `playing=False`。
 
-```bash
-source install/setup.bash
-```
+过渡被打断后模型资源异常：
 
-启动遥控器：
+- 实现 `on_prepare_cancel()`。
+- 不要在 `on_prepare()` 中假设目标一定会正式进入。
 
-```bash
-ros2 launch remote_controller remote_controller_keyboard.launch.py
-```
+## 8. 检查清单
 
-启动 example：
-
-```bash
-ros2 launch bxi_example_py_elf3 example_demo.launch.py
-```
-
-观察：
-
-```bash
-ros2 topic echo /simulation/state_machine_info
-```
-
-按 `v` 后应看到：
-
-```json
-{
-  "events": ["wave_motion_event"],
-  "current": {
-    "name": "wave_motion"
-  }
-}
-```
-
-如果你在真实硬件上验证，把 launch 换成：
-
-```bash
-ros2 launch bxi_example_py_elf3 example_demo_hw.launch.py
-```
-
-硬件验证前必须先在仿真里确认动作安全。
-
-## 7. 加入发布保护
-
-如果这个动作是内部动作，打开：
-
-```text
-src/bxi_example_py_elf3/config/release_protection.yaml
-```
-
-添加：
-
-```yaml
-protected_states:
-  <state_name>:
-    behavior: <StateClassName>
-    model_keys: [<model_member_name>]
-    files:
-      - ../data/<model_or_motion_file>
-```
-
-`model_keys: [<model_member_name>]` 会影响：
-
-- `bxi_example_demo.py` 中的 `self.<model_member_name> = ...` 初始化代码块。
-- 发布保护脚本删除状态时能同时删除该模型对象引用。
-
-如果多个受保护状态共用一个基类或辅助类，可以把 `behavior` 写成数组：
-
-```yaml
-behavior:
-  - <SharedBaseStateClassName>
-  - <StateClassName>
-```
-
-但入门阶段一般只写当前状态类即可。
-
-## 8. 常见问题
-
-启动时报 `KeyError: 'wave_motion'`：
-
-- `BxiExample.load_models()` 没有添加 `self.wave_motion`。
-- `params.policy_attr` 写的名字和 `self.wave_motion` 不一致。
-- 没重新 `colcon build`。
-
-状态找不到 `WaveMotionState`：
-
-- `WaveMotionState` 没写进 `robot_states.py`。
-- YAML 里的 `behavior` 拼错了。
-- 修改后没重新 `colcon build` 和 `source install/setup.bash`。
-
-进入状态后第一帧不对：
-
-- `get_first_frame()` 时 policy 还没推理出 `target_dof_pos`。
-- 检查 `on_prepare_enter()` 是否调用 `ctx.preheat_model(policy)`。
-
-动作播放完没有返回：
-
-- 检查 policy 是否有 `end_frame`。
-- 检查 `policy.timestep` 是否递增。
-- 检查 `self.playing` 是否被 action 暂停。
-
-## 9. 本课检查清单
-
-```text
-1. data/wave_motion.npz 和 data/wave_motion.onnx 存在。
-2. BxiExample.load_models() 加载 self.wave_motion。
-3. self.wave_motion 使用 model_file() 解析模型路径。
-4. WaveMotionState 直接写在 robot_states.py 里。
-5. 没有新建 states/ 文件夹。
-6. 没有修改 setup.py。
-7. elf3_state_machine.yaml 有 remote_events.wave_motion_event。
-8. normal 能切到 wave_motion。
-9. xbox_default.yaml 或自定义遥控器配置能输出上面声明的 MotionCommands slot/value。
-10. /simulation/state_machine_info 能看到 wave_motion。
-11. 如果是内部动作，release_protection.yaml 写了 model_keys 和 files。
-```
-
-下一课：[手把手 3：从零绑定按键并接入状态机](Hands-On-Controller-Binding)。
+1. policy 有明确联合类型。
+2. `on_prepare()` 预热但不输出电机。
+3. 进入帧无法生成时明确抛错。
+4. 运行采样遵守 `advance`。
+5. `on_update()` 保留安全判断。
+6. 动作完成主动请求下一个状态。

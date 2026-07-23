@@ -37,7 +37,7 @@ SinWaveState
 - 不新建状态子包，不改 `setup.py`。
 - 先不接遥控器，直接把 `initial_state` 临时改成 `sin_wave` 验证状态代码。
 - 加 `params`。
-- 加 `get_first_frame()`。
+- 按需实现 `EntryFrameProvider` 和 `RunningFrameProvider`。
 - 用 `on_bind(ctx)` 创建状态自己的订阅。
 - 加 action。
 - 加安全退出。
@@ -51,7 +51,7 @@ SinWaveState
 - 把 `.npz` / `.onnx` 放进 `data/`。
 - 在 `BxiExample.load_models()` 中用 `model_file()` 声明模型路径并实例化 policy。
 - 直接在 `robot_states.py` 里写 `WaveMotionState`。
-- 实现模型预热、第一帧、速度输入、播放结束、暂停 action。
+- 实现模型预热、进入帧、运行采样、速度输入、播放结束和暂停 action。
 - 把 `model_keys` 写进发布保护。
 
 ### 第 3 课：绑定按键并接入状态机
@@ -75,10 +75,10 @@ SinWaveState
 你会写代码：
 
 - 理解 transition 生命周期。
-- 在 `utils/robot_state_base.py` 增加一个 `first_frame_blend_pose_gain` 行为。
-- 让位置从当前姿态插值到目标第一帧。
+- 在顶层 `transitions/` 增加一个自动发现的插件类文件。
+- 让位置从当前姿态插值到目标进入帧。
 - 让 `kp/kd` 按曲线渐变。
-- 用 `transition.data` 配置行为私有参数。
+- 用 `ConfigReader` 声明并验证插件参数。
 - 在 YAML 中定义 profile。
 - 用 inline transition 覆盖单次切换。
 
@@ -88,11 +88,11 @@ SinWaveState
 
 你会写配置和少量状态代码：
 
-- 使用 `dual_running_blend`。
+- 使用 `running_blend` 插件 profile。
 - 让旧状态和新状态在过渡期间同时生成电机目标。
-- 配置 `curve`、`run_from`、`run_to` 和 fallback。
-- 理解 `get_motor_frame()` 和 `get_transition_frame()`。
-- 在需要时重写纯采样逻辑。
+- 配置 `curve`、`sample_from/to` 和 `advance_from/to`。
+- 理解 `RunningFrameProvider.sample_running_frame()`。
+- 保证 `advance=False` 时不推进运行状态。
 
 ### 第 6 课：从零写一个 UDP 自定义遥控器驱动
 

@@ -175,8 +175,7 @@ wave_right:
 进入模型状态前推荐：
 
 ```python
-def on_prepare_enter(self, ctx, from_state, transition):
-    super().on_prepare_enter(ctx, from_state, transition)
+def on_prepare(self, ctx, from_state):
     policy = self._policy(ctx)
     policy.timestep = policy.start_frame
     if hasattr(policy, "timeinit"):
@@ -188,7 +187,7 @@ def on_prepare_enter(self, ctx, from_state, transition):
 
 - 用当前观测先推理一次。
 - 填充模型历史观测。
-- 让 `get_first_frame()` 能拿到更合理的 `target_dof_pos`。
+- 让 `get_entry_frame()` 能拿到更合理的 `target_dof_pos`。
 
 如果模型预热也需要速度命令，使用状态自己的 `get_cmd_vel(ctx)`：
 
@@ -202,18 +201,18 @@ ctx.preheat_model(
 
 这样会使用当前状态 YAML 中配置的 `speed_profile`。没有 `speed_profile` 时得到零速度，避免未声明速度能力的状态被遥控速度影响。
 
-## 8. 第一帧
+## 8. 进入帧
 
-模型状态应该实现：
+需要进入帧过渡的模型状态应继承 `EntryFrameProvider` 并实现：
 
 ```python
-def get_first_frame(self, ctx):
+def get_entry_frame(self, ctx: BxiExample) -> MotorFrame:
     policy = self._policy(ctx)
     qpos = getattr(policy, "target_dof_pos", None)
     if qpos is None:
         qpos = getattr(policy, "default_dof_pos", None)
     if qpos is None:
-        return None
+        raise ValueError(f"state '{self.name}' policy has no entry position")
     return self._motor_frame(qpos, policy.kps, policy.kds)
 ```
 

@@ -83,6 +83,7 @@ self.withoutarm: HumanoidGaitPolicyLiteIsaaclab = HumanoidGaitPolicyLiteIsaaclab
 - `states`
 - `remote_events`
 - `transition_profiles`
+- `default_transition`
 - `speed_profiles`
 - `initial_state`
 

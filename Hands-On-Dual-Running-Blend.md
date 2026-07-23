@@ -1,268 +1,152 @@
-# 手把手 5：从零使用双状态运行混合过渡
+# 手把手 5：使用双状态运行混合过渡
 
-这一课继续使用前面写过的 `SinWaveState`。目标是实现这种切换效果：
+`running_blend` 在过渡期间分别采样源状态和目标状态的运行帧，再混合两侧 `qpos/kp/kd`。
 
-```text
-旧状态继续生成动作，权重 1 -> 0
-新状态也提前生成动作，权重 0 -> 1
-最终发给电机的是两边电机目标的混合结果
-```
+它适合步态切到动作、动作平滑返回步态，以及两个模型状态之间切换。
 
-这适合从步态切到动作、从动作切回步态、或两个模型状态之间切换。它比 `first_frame_switch` 更主动：新状态不是只拿第一帧等着，而是在过渡阶段就开始运行。
+## 1. 状态能力
 
-## 1. 先把电机目标计算独立出来
-
-双状态混合依赖状态提供一个纯计算接口：
+参与动态采样的状态实现 `RunningFrameProvider`：
 
 ```python
-def get_motor_frame(
-    self, ctx: BxiExample, dt: float, on_translation: bool
-) -> Optional[MotorFrame]:
-    ...
-    return self._motor_frame(qpos, kp, kd)
+class SinWaveState(RobotControlState, EntryFrameProvider, RunningFrameProvider):
+    def get_entry_frame(self, ctx: BxiExample) -> MotorFrame:
+        return self._motor_frame(
+            ctx.joint_nominal_pos,
+            ctx.joint_kp,
+            ctx.joint_kd,
+        )
+
+    def sample_running_frame(
+        self,
+        ctx: BxiExample,
+        dt: float,
+        *,
+        advance: bool,
+    ) -> MotorFrame | None:
+        next_elapsed = self.elapsed + dt if advance else self.elapsed
+        qpos = self._calculate_qpos(ctx, next_elapsed)
+        if advance:
+            self.elapsed = next_elapsed
+        return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
+
+    def on_update(self, ctx: BxiExample, dt: float) -> None:
+        self._apply_frame(
+            ctx,
+            self.sample_running_frame(ctx, dt, advance=True),
+        )
 ```
 
-例如 `SinWaveState` 不要把所有逻辑都塞进 `on_update()`，而是先这样拆：
+目标状态还必须实现 `EntryFrameProvider`，用于启动时得到稳定目标，以及目标采样暂时返回 `None` 时的后备帧。
 
-```python
-def get_motor_frame(
-    self, ctx: BxiExample, dt: float, on_translation: bool
-) -> Optional[MotorFrame]:
-    self.elapsed += dt
-
-    qpos = ctx.joint_nominal_pos.copy()
-    qpos[self.joint] += self.amplitude * math.sin(
-        2.0 * math.pi * self.frequency * self.elapsed
-    )
-
-    return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
-
-
-def on_update(self, ctx: BxiExample, dt: float) -> None:
-    frame = self.get_motor_frame(ctx, dt, False)
-    if frame is not None:
-        ctx.set_motor_target(*frame)
-```
-
-正常运行时 `on_update()` 把帧写给电机；过渡时 `dual_running_blend` 直接调用 `get_transition_frame()`，默认再复用 `get_motor_frame()`。这样状态输出逻辑只有一份，节点也不需要知道怎么采样。
-
-## 2. 在 YAML 里定义过渡 profile
-
-打开：
-
-```text
-src/bxi_example_py_elf3/config/elf3_state_machine.yaml
-```
-
-在 `transition_profiles:` 下添加：
+## 2. profile
 
 ```yaml
 transition_profiles:
-  sin_wave_dual_blend:
-    duration: 0.30
-    exit_behavior: none
-    enter_behavior: dual_running_blend
-    data:
-      curve: smoothstep
-      run_from: true
-      run_to: true
-      from_fallback: last_motor
-      to_fallback: first_frame
+  dual_running_blend:
+    type: running_blend
+    duration: 0.3
+    curve: smoothstep
+    sample_from: true
+    sample_to: true
+    advance_from: false
+    advance_to: false
 ```
 
-关键点：
+- `sample_from`：动态采样源状态。
+- `sample_to`：动态采样目标状态。
+- `advance_from/to`：采样是否推进对应状态内部时间。
+- `curve`：`linear`、`smoothstep` 或 `smootherstep`。
 
-- `enter_behavior: dual_running_blend` 表示进入侧状态负责最终混合输出。
-- `duration: 0.30` 表示整个混合持续 0.3 秒。
-- `run_from: true` 表示旧状态在过渡中继续运行并被采样。
-- `run_to: true` 表示新状态在过渡中提前运行并被采样。
-- `curve: smoothstep` 表示权重不是线性突变，开头和结尾更柔和。
+默认建议两侧 `advance=false`，让过渡只是观察当前输出。确实希望动作在过渡期间播放时，再明确开启对应 advance。
 
-## 3. 把状态切换改成这个 profile
-
-例如从 `normal` 进入 `sin_wave`：
+## 3. 使用
 
 ```yaml
-states:
-  normal:
-    transitions:
-      on_event:
-        sin_wave:
-          to: sin_wave
-          transition: sin_wave_dual_blend
+applause_event:
+  to: applause
+  transition: dual_running_blend
 ```
 
-也可以不定义 profile，直接内联：
+返回时覆盖时长：
 
 ```yaml
-states:
-  normal:
-    transitions:
-      on_event:
-        sin_wave:
-          to: sin_wave
-          transition:
-            name: normal_to_sin_wave_blend
-            duration: 0.30
-            exit_behavior: none
-            enter_behavior: dual_running_blend
-            data:
-              curve: smoothstep
-              from_fallback: last_motor
-              to_fallback: first_frame
+normal_event:
+  to: normal
+  transition:
+    profile: dual_running_blend
+    duration: 1.0
 ```
 
-常用过渡建议放进 `transition_profiles`；只服务一次的特殊过渡可以内联。
+代码主动请求：
 
-## 4. 运行时到底发生了什么
+```python
+ctx.request_state(
+    "normal",
+    trigger="motion_finished",
+    transition={
+        "profile": "dual_running_blend",
+        "duration": 0.5,
+        "sample_from": False,
+    },
+)
+```
 
-触发 `normal -> sin_wave` 后，每个控制周期会做：
+## 4. 混合规则
+
+每周期：
 
 ```text
-normal.get_transition_frame(role="from")
-sin_wave.get_transition_frame(role="to")
-alpha = enter_progress
-qpos = normal_qpos * (1 - alpha) + sin_wave_qpos * alpha
-kp   = normal_kp   * (1 - alpha) + sin_wave_kp   * alpha
-kd   = normal_kd   * (1 - alpha) + sin_wave_kd   * alpha
-ctx.set_motor_target(qpos, kp, kd)
+from_frame = 源状态运行帧，或过渡开始前最后电机帧
+to_frame   = 目标状态运行帧，或目标进入帧
+alpha      = curve(progress)
+output     = from + (to - from) * alpha
 ```
 
-`RobotControlState.get_transition_frame()` 默认调用：
+`qpos`、`kp`、`kd` 三组数组分别混合。
 
-```python
-get_motor_frame(ctx, ctx.dt, True)
+## 5. 生命周期
+
+目标状态先执行 `on_prepare()`，随后 Session 才获取进入帧和 provider。过渡期间源状态仍是 current，但其普通 `on_update()` 不会运行；动态帧由插件直接请求。
+
+完成顺序：
+
+```text
+source.on_exit()
+current = target
+target.on_enter()
 ```
 
-所以大多数状态只需要实现 `get_motor_frame()`。
+如果活动过渡被安全 event 中断，则调用 `target.on_prepare_cancel()`，不会调用目标状态 `on_enter()`。
 
-注意：旧状态的 `on_exit()` 仍然会在过渡开始时调用。内置状态的 `on_exit()` 只保存上一状态电机信息，不会销毁模型，所以还能继续采样。如果你自己写状态，不要在 `on_exit()` 里释放 `dual_running_blend` 还要采样的 policy、动作数据或缓存。
+## 6. 常见问题
 
-## 5. 验证状态机信息
+启动时报能力错误：
 
-启动后 echo 状态机信息：
+- 开启 `sample_from` 时源状态必须实现 `RunningFrameProvider`。
+- 开启 `sample_to` 时目标状态必须实现 `RunningFrameProvider`。
+- 目标状态始终必须实现 `EntryFrameProvider`。
 
-```bash
-ros2 topic echo /simulation/state_machine_info
-```
+动作进度跳太快：
 
-过渡期间应该能看到：
+- 检查 `advance_from` / `advance_to`。
+- 确认 `advance=False` 时状态没有修改 timestep、history 或 elapsed。
 
-```json
-{
-  "mode": "transition",
-  "transition": {
-    "from": {"name": "normal"},
-    "to": {"name": "sin_wave"},
-    "profile": "sin_wave_dual_blend",
-    "progress": 0.5,
-    "enter_behavior": "dual_running_blend",
-    "data": {
-      "curve": "smoothstep",
-      "run_from": true,
-      "run_to": true
-    }
-  }
-}
-```
+过渡中出现突跳：
 
-`progress` 到 1 后，状态机会提交到 `sin_wave`。
+- 检查两侧 `MotorFrame` shape。
+- 检查进入帧是否与目标状态真正启动后的输出一致。
+- 检查目标 `on_enter()` 是否把输出重置到另一帧。
 
-## 6. 为什么不会在结束时回到第一帧
+采样返回 `None`：
 
-`dual_running_blend` 会让目标状态在过渡期间提前运行。普通状态切换结束时会调用：
+- 源侧自动使用开始前最后电机帧。
+- 目标侧自动使用 `get_entry_frame()`。
 
-```python
-on_enter(ctx)
-```
+## 7. 检查清单
 
-如果这里再调用一次，目标状态会被重新初始化，动作可能跳回第一帧。
-
-所以当前框架改成：
-
-```python
-on_transition_commit(ctx, from_state, transition)
-```
-
-默认情况下它等价于 `on_enter()`。但 `RobotControlState` 发现目标状态已经在过渡期间运行过，就会跳过重复的 `on_enter()`。
-
-## 7. 什么时候需要手写 get_transition_frame
-
-默认过渡采样会复用 `get_motor_frame()`。这对多数状态足够，但有些状态不适合：
-
-- 你想过渡采样时不推进动作帧，只看当前帧。
-- 你想混合一个专门的预览动作，而不是正式运行逻辑。
-- 你想旧状态和新状态使用不同的采样策略。
-
-这时在状态里重写：
-
-```python
-def get_transition_frame(
-    self,
-    ctx: BxiExample,
-    role: str,
-    transition: TransitionProfile,
-) -> Optional[MotorFrame]:
-    qpos = ctx.joint_nominal_pos.copy()
-    qpos[self.joint] += self.amplitude * math.sin(
-        2.0 * math.pi * self.frequency * self.elapsed
-    )
-    return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
-```
-
-`role` 的值：
-
-- `from`：这个状态是旧状态。
-- `to`：这个状态是新状态。
-
-例如只在作为目标状态时推进时间：
-
-```python
-def get_transition_frame(self, ctx, role, transition):
-    if role == "to":
-        self.elapsed += ctx.dt
-
-    qpos = ctx.joint_nominal_pos.copy()
-    qpos[self.joint] += self.amplitude * math.sin(
-        2.0 * math.pi * self.frequency * self.elapsed
-    )
-    return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
-```
-
-## 8. fallback 怎么用
-
-如果某一侧采样不到电机帧，框架会使用 fallback。
-
-```yaml
-data:
-  from_fallback: last_motor
-  to_fallback: first_frame
-```
-
-常见选择：
-
-- `last_motor`：旧状态采样失败时保持上一帧，适合保守退出。
-- `first_frame`：新状态采样失败时使用第一帧，适合模型还没准备好时兜底。
-- `none`：没有退路。另一侧有帧就直接使用另一侧；两侧都没有帧则保持上一帧。
-
-## 9. 调试常见问题
-
-看不到混合效果：
-
-- 确认 transition 实际使用的是 `dual_running_blend`。
-- 确认状态实现了 `get_motor_frame()` 或 `get_transition_frame()`。
-- 确认 `duration` 不是 `0.0`。
-- 确认状态机信息里 `mode` 进入了 `transition`。
-
-过渡结束瞬间动作跳回开头：
-
-- 检查目标状态是否绕过了 `RobotControlState`。
-- 检查是否自己重写了 `on_transition_commit()` 并重新调用了 `on_enter()`。
-
-采样不到某一侧输出：
-
-- `get_motor_frame()` 是否返回了 `None`。
-- 是否需要给状态单独实现 `get_transition_frame()`。
-- fallback 是否把它退化成了 `last_motor` 或 `first_frame`。
-
-下一课：[手把手 6：从零写一个 UDP 自定义遥控器驱动](Hands-On-Custom-Input-Driver)。
+1. 两侧按配置实现运行帧能力。
+2. 目标实现进入帧能力。
+3. `advance` 语义严格遵守。
+4. 采样函数不直接写电机。
+5. 安全 event 能中断活动过渡。

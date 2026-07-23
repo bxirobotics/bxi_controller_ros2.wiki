@@ -425,7 +425,7 @@ dt = 0.02
   -> publish_state_machine_info_if_due(events)
 ```
 
-普通过渡期间不会直接调用当前状态的 `on_update()`，而是调用 transition hook。`dual_running_blend` 是例外：它会在 transition hook 内部调用旧状态和新状态的 `get_transition_frame()`，再混合后写入 `motor_target`。
+活动过渡期间不会调用 current 状态的 `on_update()`，而是更新独立的 `TransitionSession`。需要状态输出的插件通过 `EntryFrameProvider` 或 `RunningFrameProvider` 请求强类型 `MotorFrame`，节点只负责发送最终 `motor_target`。
 
 ## 16. joy_callback 和 remote event
 
@@ -550,49 +550,50 @@ pending 期间如果又触发新的 delayed rule，当前实现会覆盖 `_pendi
 开始切换：
 
 ```text
-current.on_exit(ctx)
-to_state.on_prepare_enter(ctx, current, profile)
-active = ActiveTransition(...)
+plan.validate_states(current, to_state)
+to_state.on_prepare(ctx, current)
+session = plan.create_session(ctx, current, to_state)
+active = ActiveTransition(session=...)
 ```
 
 更新切换：
 
 ```text
-elapsed += dt
-progress = elapsed / profile.duration
-exit_progress = elapsed / profile.exit_duration
-enter_progress = elapsed / profile.enter_duration
-
-from_state.on_exit_transition(...)
-to_state.on_enter_transition(...)
-
-if progress >= 1:
+finished = session.update(ctx, dt)
+if finished:
   finish
 ```
 
 结束切换：
 
 ```text
+from_state.on_exit(ctx)
 current = to_state
 state_elapsed = 0
 pending = None
 active = None
 fired_after_rules.clear()
-current.on_transition_commit(ctx, from_state, profile)
+current.on_enter(ctx)
 ```
 
-默认 `on_transition_commit()` 会调用 `on_enter()`。`RobotControlState` 在 `dual_running_blend` 这种目标状态已经提前运行的过渡里，会跳过重复的 `on_enter()`，避免目标动作在过渡结束瞬间重新初始化。
-
-`dual_running_blend` 的采样流程：
+源状态直到 Session 完成前仍是 current。活动过渡期间仍处理源状态 event，因此安全边可以中断当前 Session。中断、Session 创建失败或执行失败时调用：
 
 ```text
-from_frame = from_state.get_transition_frame(role="from")
-to_frame = to_state.get_transition_frame(role="to")
-alpha = enter_progress
+to_state.on_prepare_cancel(ctx, from_state)
+```
+
+零时长 Session 也会执行一次 `update(ctx, 0.0)`。`sequence` 按需创建子 Session，并把跨步骤的剩余 `dt` 交给下一步。
+
+`running_blend` 的采样流程：
+
+```text
+from_frame = from_provider.sample_running_frame(...)
+to_frame = to_provider.sample_running_frame(...)
+alpha = curve(session.progress)
 motor = lerp(from_frame, to_frame, alpha)
 ```
 
-`RobotControlState.get_transition_frame()` 默认调用 `get_motor_frame(ctx, ctx.dt, True)`。节点不参与采样逻辑，`BxiExample` 只负责发送最终的 `motor_target`。
+采样能力是可选 Protocol，不属于所有状态的必需接口。图加载时由插件提前验证相关状态是否实现能力。
 
 ## 21. action 解析
 
@@ -682,15 +683,17 @@ state_machine.snapshot(include_graph=True)
 
 想扩展机器人过渡：
 
-- 增加更多 `enter_behavior` / `exit_behavior`。
-- 在 `data` 中定义行为参数。
-- 为状态实现专属 transition hook。
+- 在顶层 `transitions/` 增加一个带唯一 `type_name` 的插件类文件。
+- 用 `ConfigReader` 定义并严格验证插件字段。
+- 为状态定义共享或插件专属的可选 Protocol。
 
 扩展时保持分层：
 
 ```text
 通用状态机能力 -> utils/state_machine.py
-机器人电机过渡 -> utils/robot_state_base.py
+过渡共享协议和插件核心 -> utils/transition_core.py
+具体过渡插件 -> transitions/<type>.py
+状态公共能力 -> utils/robot_state_base.py
 状态自动发现和实例化 -> utils/robot_state_builder.py
 热重载 -> utils/hot_reload.py
 具体动作行为 -> 状态类

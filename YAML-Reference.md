@@ -558,6 +558,7 @@ system_reset_motion_after:
 
 ```yaml
 initial_state: zero_torque
+default_transition: instant
 graph: {}
 remote_events: {}
 transition_profiles: {}
@@ -568,6 +569,7 @@ states: {}
 字段：
 
 - `initial_state`：初始状态。
+- `default_transition`：默认过渡 profile，必须引用 `transition_profiles`。
 - `graph`：状态图自检和导出。
 - `remote_events`：`MotionCommands` 到 event 的映射。
 - `transition_profiles`：过渡 profile。
@@ -587,7 +589,7 @@ graph:
 字段：
 
 - `validate`：是否自检。
-- `export`：可以是 map，也可以是 `true`。
+- `export`：导出配置 map。
 - `export.dot`：dot 文件路径。
 - `export.mermaid`：mermaid 文件路径。
 
@@ -615,52 +617,44 @@ any_change_event: btn_1
 ## 13. transition_profiles
 
 ```yaml
+instant:
+  type: instant
+
 soft_switch:
+  type: hold
   duration: 0.02
-  exit_duration: 0.02
-  enter_duration: 0.02
-  exit_behavior: hold_last_motor
-  enter_behavior: hold_last_motor
-  data: {}
+
+first_frame_switch:
+  type: sequence
+  steps:
+    - type: hold
+      duration: 0.02
+    - type: entry_gain_ramp
+      duration: 1.0
+      kp_from: zero
+      kd_from: target
 
 dual_running_blend:
+  type: running_blend
   duration: 0.3
-  exit_behavior: none
-  enter_behavior: dual_running_blend
-  data:
-    curve: smoothstep
-    run_from: true
-    run_to: true
-    from_fallback: last_motor
-    to_fallback: first_frame
+  curve: smoothstep
+  sample_from: true
+  sample_to: true
+  advance_from: false
+  advance_to: false
 ```
 
-字段：
+所有 profile 必须声明 `type`。状态机核心不识别具体 type；插件从 `bxi_example_py_elf3/transitions/` 自动发现。
 
-- profile 名由 map key 决定。
-- `duration`：默认同时设置 exit 和 enter 时长。
-- `exit_duration`：退出侧时长。
-- `enter_duration`：进入侧时长。
-- `exit_behavior`：退出侧行为名。
-- `enter_behavior`：进入侧行为名。
-- `data`：行为私有数据，必须是 map。
+| type | 字段 |
+| --- | --- |
+| `instant` | 无其他字段，时长为 0 |
+| `hold` | `duration >= 0` |
+| `entry_gain_ramp` | `duration`、`kp_from`、`kd_from` |
+| `running_blend` | `duration`、`curve`、`sample_from`、`sample_to`、`advance_from`、`advance_to` |
+| `sequence` | 非空 `steps`，每项为完整过渡配置 |
 
-内置机器人过渡行为：
-
-- `none`：不额外输出。
-- `hold_last_motor`：保持上一帧电机目标。
-- `first_frame_ramp_kp`：使用目标状态第一帧，按进入进度渐变 `kp/kd`。
-- `dual_running_blend`：旧状态和新状态都继续生成电机目标，按进入进度混合两侧 `(qpos, kp, kd)`。
-
-`dual_running_blend.data`：
-
-- `curve`：`linear`、`smoothstep`、`smootherstep`，默认 `linear`。
-- `run_from`：是否运行旧状态采样，默认 `true`。
-- `run_to`：是否运行新状态采样，默认 `true`。
-- `from_fallback`：旧状态采样不到时的退路，默认 `last_motor`。
-- `to_fallback`：新状态采样不到时的退路，默认 `first_frame`。
-
-fallback 支持 `last_motor`、`hold_last_motor`、`first_frame`、`none`。
+`kp_from` / `kd_from` 支持 `current`、`zero`、`target`。`curve` 支持 `linear`、`smoothstep`、`smootherstep`。未知字段会被拒绝。
 
 ## 14. speed_profiles
 
@@ -788,22 +782,20 @@ after:
 
 ```yaml
 transition:
-  name: recover_long_entry
-  base: first_frame_switch
-  enter_duration: 1.0
-  data:
-    kp_start: current
+  profile: dual_running_blend
+  duration: 1.0
+  curve: linear
 ```
 
-字段：
+`profile` 复制已有 profile，其他字段覆盖它。也可以直接写插件配置：
 
-- `name`：可选名称。
-- `base`：继承的 profile。
-- `profile`：`base` 等价字段。
-- `extends`：`base` 等价字段。
-- `duration` / `exit_duration` / `enter_duration`。
-- `exit_behavior` / `enter_behavior`。
-- `data`。
+```yaml
+transition:
+  type: hold
+  duration: 0.1
+```
+
+不支持其他 profile 引用别名。
 
 ## 19. release_protection.yaml
 

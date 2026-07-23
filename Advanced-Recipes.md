@@ -237,7 +237,7 @@ states:
 ctx.request_state("normal", trigger="finished", transition="soft_switch")
 ```
 
-## 10. 单独覆盖某次进入时长
+## 10. 单独覆盖某次过渡时长
 
 ```yaml
 states:
@@ -247,28 +247,30 @@ states:
         recover:
           to: recover
           transition:
-            name: recover_from_zero
-            base: first_frame_switch
-            enter_duration: 1.0
+            profile: dual_running_blend
+            duration: 1.0
 ```
 
 这样不需要为了一次特殊过渡新增全局 profile。
 
-## 11. 使用 data 配置过渡行为
+## 11. 使用插件字段配置过渡行为
 
 ```yaml
 transition:
-  base: first_frame_switch
-  enter_duration: 0.5
-  data:
-    kp_start: current
-    kd_start: target
+  type: entry_gain_ramp
+  duration: 0.5
+  kp_from: current
+  kd_from: target
 ```
 
-代码读取：
+插件通过 `ConfigReader` 强类型读取：
 
 ```python
-kp_start = str(transition.data.get("kp_start", "current"))
+kp_from = reader.literal(
+    "kp_from",
+    ("current", "zero", "target"),
+    default="current",
+)
 ```
 
 适合把行为参数留在 YAML，而不是把字段写死到 `utils/state_machine.py`。
@@ -467,7 +469,7 @@ protected_states:
 6. 运行时安全判断放状态代码。
 7. 常用过渡放 transition_profiles。
 8. 个别过渡差异用 inline transition。
-9. 行为参数放 transition.data。
+9. 行为参数由插件直接声明并用 ConfigReader 验证。
 10. 自定义 driver 不写业务状态名。
 11. MotionCommands 字段适配集中在 adapter。
 12. 高危状态用 release_protection.yaml 管。

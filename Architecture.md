@@ -62,7 +62,9 @@ src/bxi_example_py_elf3/config/elf3_state_machine.yaml
 src/bxi_example_py_elf3/bxi_example_py_elf3/utils/state_machine.py
 src/bxi_example_py_elf3/bxi_example_py_elf3/utils/robot_state_base.py
 src/bxi_example_py_elf3/bxi_example_py_elf3/utils/robot_state_builder.py
+src/bxi_example_py_elf3/bxi_example_py_elf3/utils/transition_core.py
 src/bxi_example_py_elf3/bxi_example_py_elf3/utils/hot_reload.py
+src/bxi_example_py_elf3/bxi_example_py_elf3/transitions/*.py
 src/bxi_example_py_elf3/bxi_example_py_elf3/robot_states.py
 src/bxi_example_py_elf3/bxi_example_py_elf3/bxi_example_demo.py
 ```
@@ -110,7 +112,7 @@ tools/README.md
 
 新增状态：
 
-- 改 `robot_states.py` 或新建状态文件。
+- 在已加载的 `robot_states.py` 中添加一个状态类。
 - 改 `elf3_state_machine.yaml`。
 - 改 `xbox_default.yaml` 绑定按键。
 - 状态需要自己订阅话题时，实现 `on_bind(ctx)`，不要把 ROS 订阅放进 `__init__()`。
@@ -118,9 +120,11 @@ tools/README.md
 
 新增过渡行为：
 
-- 通用行为改 `utils/robot_state_base.py`。
-- 某状态专属行为写在该状态类里。
-- 不要把行为专用字段硬塞进 `utils/state_machine.py`。
+- 在 `bxi_example_py_elf3/transitions/` 添加一个 `SingleClassTransition` 子类文件。
+- 通过唯一 `type_name` 自动发现，无需修改注册表。
+- 多插件共享的能力协议放 `utils/transition_core.py`。
+- 单插件专属能力协议和插件放在同一文件，只让相关状态实现。
+- 不要把插件专用字段加入状态机核心或状态基类。
 
 框架辅助代码：
 

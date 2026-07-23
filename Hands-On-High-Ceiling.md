@@ -169,24 +169,18 @@ outputs:
 ```yaml
 transition_profiles:
   pose_blend_switch:
-    exit_duration: 0.02
-    enter_duration: 0.4
-    exit_behavior: hold_last_motor
-    enter_behavior: first_frame_blend_pose_gain
-    data:
-      qpos_start: current
-      kp_start: zero
-      kd_start: target
-      curve: smoothstep
+    type: pose_gain_blend
+    duration: 0.4
+    curve: smoothstep
 
   running_blend_switch:
+    type: running_blend
     duration: 0.3
-    exit_behavior: none
-    enter_behavior: dual_running_blend
-    data:
-      curve: smoothstep
-      from_fallback: last_motor
-      to_fallback: first_frame
+    curve: smoothstep
+    sample_from: true
+    sample_to: true
+    advance_from: false
+    advance_to: false
 ```
 
 `pose_blend_switch` 适合只对齐目标状态第一帧；`running_blend_switch` 适合两个状态都要在过渡期间持续生成动作的场景。
@@ -216,8 +210,8 @@ states:
         normal:
           to: normal
           transition:
-            base: pose_blend_switch
-            enter_duration: 0.2
+            profile: pose_blend_switch
+            duration: 0.2
         zero_torque: zero_torque
         toggle_sin_pause:
           action: toggle_sin_pause
@@ -271,8 +265,8 @@ ros2 topic echo /simulation/state_machine_info
 
 - `events` 是否出现 `sin_wave`。
 - `current.name` 是否进入 `sin_wave`。
-- `transition.enter_behavior` 是否是 `first_frame_blend_pose_gain`。
-- `transition.data` 是否是你配置的值。
+- `transition.type` 是否是 `pose_gain_blend`。
+- 过渡快照中的插件字段是否符合配置。
 - `pending` 是否为空或符合 delay。
 
 ## 10. 发布保护
@@ -318,9 +312,10 @@ protected_states:
 
 过渡层上限：
 
-- 通用 `enter_behavior`。
-- `transition.data` 私有参数。
-- 状态第一帧。
+- 自动发现的独立插件类。
+- `ConfigReader` 严格验证的插件字段。
+- 可选状态能力 Protocol。
+- 状态进入帧。
 - 姿态和 gain 同时渐变。
 - 双状态运行并混合输出。
 
@@ -338,8 +333,8 @@ protected_states:
 4. 状态切换用 remote_events。
 5. 状态类只关心当前状态运行逻辑。
 6. 状态私有变量放 self。
-7. 过渡共用逻辑放 utils/robot_state_base.py。
-8. 过渡私有参数放 transition.data。
+7. 过渡插件放顶层 transitions/，共享核心放 utils/transition_core.py。
+8. 过渡参数由各插件通过 ConfigReader 声明。
 9. driver 不写业务状态名。
 10. 发布保护只通过 release_protection.yaml 描述。
 ```

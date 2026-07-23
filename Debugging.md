@@ -106,26 +106,27 @@ Mermaid 文件可以贴到支持 Mermaid 的 Markdown 查看器。
 
 - `on_update()` 是否调用 `ctx.set_motor_target()`。
 - `timer_callback()` 中是否有 `motor_target`。
-- 状态是否处于 transition 中。普通过渡期间不会调用当前状态 `on_update()`；`dual_running_blend` 会调用状态的 `get_transition_frame()`，再混合后发给电机。
+- 状态是否处于 transition 中。活动过渡期间不调用当前状态 `on_update()`；过渡输出由 `TransitionSession` 负责。
 - 是否刚进入状态就被安全逻辑切到其他状态。
 
 ## 8. 切换时机器人突然软掉
 
 检查：
 
-- transition 是否使用了合适的 `enter_behavior`。
-- 目标状态是否实现 `get_first_frame()`。
-- `first_frame_ramp_kp` 的 `data.kp_start` 是否是你期望的值。
+- transition profile 的 `type` 是否正确。
+- `entry_gain_ramp` 的目标状态是否实现 `EntryFrameProvider.get_entry_frame()`。
+- `kp_from` / `kd_from` 是否是预期的 `current`、`zero` 或 `target`。
 - `kp/kd` 数组 shape 是否和 dof 数一致。
 
-## 9. dual_running_blend 没有运行混合效果
+## 9. running_blend 没有运行混合效果
 
 检查：
 
-- 状态是否实现了 `get_motor_frame()` 或 `get_transition_frame()`。
-- `get_motor_frame()` 是否只返回 `(qpos, kp, kd)`，没有直接调用 `ctx.set_motor_target()`。
-- `transition.data.run_from` / `run_to` 是否为 `true`。
-- 某一侧采样不到时，是否被 `from_fallback` / `to_fallback` 退化成了 `last_motor` 或 `first_frame`。
+- 按 `sample_from` / `sample_to` 配置，相关状态是否实现 `RunningFrameProvider`。
+- 目标状态是否实现 `EntryFrameProvider`。
+- `sample_running_frame()` 是否返回 `MotorFrame`，且没有直接调用 `ctx.set_motor_target()`。
+- `advance_from` / `advance_to` 是否符合预期。
+- 源侧返回 `None` 时会保持开始前最后电机帧；目标侧返回 `None` 时会使用目标进入帧。
 
 ## 10. publish_on_change 下机器人突然停
 
