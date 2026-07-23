@@ -2,15 +2,24 @@
 
 这组课程以当前 Mod 架构为准。完成后应能独立交付一个带状态、模型、按键、过渡、热重载和发布属性的客户 Mod。
 
+第一次接触框架，先完成 [从两文件状态到自定义 Driver](Progressive-State-Tutorial)。它固定使用同一个 Mod ID、状态名和 routes，依次完成：
+
+```text
+PoseState -> ProceduralState -> PolicyState / MotionReplayState
+-> RobotControlState -> Resource -> Transition -> ROS -> Driver
+```
+
+下面的专题课再对每个高级方向展开。
+
 ## 学习路径
 
 ### 第 1 课：自定义状态 Mod
 
 [开始学习](Hands-On-Custom-State)
 
-- 创建完整 Mod 目录。
-- 实现 `RobotControlState`、进入帧和运行帧。
-- 用 `StateBuildContext` 读取参数。
+- 创建两文件 Mod，再按需增加 `plugin.py`。
+- 从 `PoseState`/`ProceduralState` 开始，按需下沉到 `RobotControlState`。
+- 用 dataclass 或 `StateBuildContext` 读取参数。
 - 在清单中声明依赖、状态和 route。
 
 ### 第 2 课：模型动作 Mod

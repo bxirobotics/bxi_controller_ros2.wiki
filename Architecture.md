@@ -39,6 +39,9 @@ src/remote_controller/
   include/remote_controller/
   src/
 
+tools/
+  bxi-mod                              # Mod 脚手架、校验和检查工具
+
 src/bxi_example_py_elf3/
   config/elf3_state_machine.yaml       # 系统级配置
   mods/
@@ -58,6 +61,7 @@ src/bxi_example_py_elf3/
       mod_system.py
       robot_state_builder.py
       robot_state_base.py
+      state_library.py                 # 渐进式状态基类和动作回放状态
       state_machine.py
       transition_core.py
       hot_reload.py
@@ -96,7 +100,7 @@ resource:     com.example.wave/policy
 
 - 新建或扩展一个 Mod。
 - 在 `mod.yaml` 声明状态、事件和路由。
-- 在 `plugin.py` 返回对应状态工厂。
+- 简单状态用 `factory: module:Class`；需要资源和扩展注册时再由 `plugin.py` 返回工厂。
 - 模型放进该 Mod 的 `assets/` 并注册资源。
 - 在遥控器 YAML 中输出清单所使用的 `btn_N=value`。
 

@@ -27,7 +27,7 @@ load_files()
 load_mod_runtime()
   -> 发现和排序 Mod
   -> 准备 python_exports
-  -> 加载每个 entrypoint
+  -> 加载 entrypoint 或各状态的约定 factory
   -> 注册资源和状态工厂
   -> 合成并校验运行配置
 build_robot_states()
@@ -41,7 +41,7 @@ RemoteEventAdapter(...)
 
 ## 3. Mod 动态模块
 
-每个清单先校验 schema、id、版本和 API。依赖拓扑排序后，入口模块以带哈希和 generation 的私有包名导入，使相对 import 可用且热重载不会复用旧模块。
+每个清单先校验 schema、id、版本和 API。依赖拓扑排序后，入口模块或 `factory: module:Class` 引用以带哈希和 generation 的私有包名导入，使相对 import 可用且热重载不会复用旧模块。
 
 加载失败会关闭新资源、移除动态模块、恢复过渡插件快照，并回滚 Python exports 和 `sys.path` 引用计数。
 
@@ -63,7 +63,7 @@ RemoteEventAdapter(...)
 
 1. 使用显式 `id`，或对完整名称计算 CRC32 int31。
 2. 创建 `StateBuildContext`。
-3. 调用完全匹配的 Mod factory。
+3. 调用显式 Mod factory，或由类的 dataclass `Params` 生成约定 factory。
 4. 拒绝未知参数。
 5. 设置 speed profile 和 manifest。
 

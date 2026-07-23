@@ -9,21 +9,23 @@
 1. [架构总览](Architecture)
 2. [Mod 系统](Mod-System)
 3. [状态机基础配置](State-Machine-Config)
-4. [手把手系列](Hands-On-Series)
-5. [调试、验证与常见问题](Debugging)
+4. [从低地板到高天花板实战](Progressive-State-Tutorial)
+5. [手把手系列](Hands-On-Series)
+6. [调试、验证与常见问题](Debugging)
 
 从旧版本迁移，请直接阅读 [从 0f90a49 迁移](Migration-From-0f90a49)。
 
 ## 手把手课程
 
-1. [从零写一个自定义状态 Mod](Hands-On-Custom-State)
-2. [把模型动作封装成 Mod](Hands-On-Model-State)
-3. [绑定按键并接入 Mod 路由](Hands-On-Controller-Binding)
-4. [写一个 Mod 内自定义过渡](Hands-On-Custom-Transition)
-5. [使用双状态运行混合](Hands-On-Dual-Running-Blend)
-6. [写一个 UDP 自定义输入驱动](Hands-On-Custom-Input-Driver)
-7. [工程化组合示例](Hands-On-High-Ceiling)
-8. [IsaacLab 模型 Sim2Real](Hands-On-Sim2Real)
+1. [同一个状态从 PoseState 升级到自定义 Driver](Progressive-State-Tutorial)
+2. [从零写一个自定义状态 Mod](Hands-On-Custom-State)
+3. [把模型动作封装成 Mod](Hands-On-Model-State)
+4. [绑定按键并接入 Mod 路由](Hands-On-Controller-Binding)
+5. [写一个 Mod 内自定义过渡](Hands-On-Custom-Transition)
+6. [使用双状态运行混合](Hands-On-Dual-Running-Blend)
+7. [写一个 UDP 自定义输入驱动](Hands-On-Custom-Input-Driver)
+8. [工程化组合示例](Hands-On-High-Ceiling)
+9. [IsaacLab 模型 Sim2Real](Hands-On-Sim2Real)
 
 ## 参考手册
 
@@ -54,7 +56,9 @@
 - 一个可独立安装、删除或保护的功能放在一个 Mod 目录中。
 - 状态、事件、资源和 profile 使用 `mod-id/local-name` 全局命名。
 - 系统 YAML 只保存系统级选项；状态、事件、速度和边放在 `mod.yaml`。
-- Python 插件只声明资源和状态工厂；模型资源通过 `ResourceHandle` 惰性加载。
+- 简单状态只需 `mod.yaml + state.py`；需要资源或扩展注册时再增加 `plugin.py`。
+- `PoseState -> ProceduralState -> PolicyState -> RobotControlState` 是同一运行时上的渐进 API，不是四套框架。
+- 模型资源通过 `ResourceHandle` 惰性加载。
 - 遥控器仍统一走 `sources -> controls -> outputs -> MotionCommands`。
 - Mod 的 `events` 把 `MotionCommands` 槽位映射成事件；`routes` 决定当前状态如何响应。
 - 高危功能通过 `visibility: protected` 保护整个 Mod，不再对单个类和模型文件做文本删除。

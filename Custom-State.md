@@ -1,8 +1,31 @@
 # 自定义状态
 
-自定义状态必须由某个 Mod 显式提供。最小组成是状态类、`plugin.py` 中的工厂和 `mod.yaml` 中的声明。
+自定义状态必须由某个 Mod 提供。最小组成只有状态类和 `mod.yaml`；共享资源或注册高级扩展时再增加 `plugin.py`。完整渐进路线见 [从低地板到高天花板实战](Progressive-State-Tutorial)。
 
-## 最小状态类
+## 最低地板：PoseState
+
+```yaml
+id: com.example.hold
+version: 1.0.0
+states:
+  hold:
+    factory: state:HoldState
+    label: 保持姿态
+    index: 20
+```
+
+```python
+from bxi_example_py_elf3.utils.state_library import PoseState
+
+
+class HoldState(PoseState):
+    def target_position(self, ctx):
+        return ctx.pos_last.copy()
+```
+
+这里不需要 `plugin.py`。`PoseState` 已提供进入帧、运行帧和正常更新；时间轨迹改用 `ProceduralState`，策略推理改用 `PolicyState`，固定动作回放可直接复用 `MotionReplayState`。
+
+## 完整控制：RobotControlState
 
 ```python
 from __future__ import annotations
@@ -87,6 +110,24 @@ routes:
 不要在 `__init__()` 中访问 ROS node 上下文；构造阶段只有工厂依赖和清单参数。
 
 ## 强类型参数
+
+简单 Mod 推荐 dataclass：
+
+```python
+from dataclasses import dataclass
+
+from bxi_example_py_elf3.utils.state_library import PoseState
+
+@dataclass(frozen=True)
+class HoldParams:
+    gain_scale: float = 0.5
+    allow_motion: bool = False
+
+class HoldState(PoseState[HoldParams]):
+    Params = HoldParams
+```
+
+约定 factory 会自动构造参数对象，保留默认值并拒绝未知字段。显式 `plugin.py` 工厂仍可使用下面的逐字段 API：
 
 ```yaml
 states:

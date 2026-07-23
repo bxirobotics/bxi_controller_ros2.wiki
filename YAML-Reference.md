@@ -126,11 +126,11 @@ src/bxi_example_py_elf3/config/elf3_state_machine.yaml
 
 | 字段 | 必需 | 含义 |
 | --- | --- | --- |
-| `schema` | 是 | 当前固定为 `1` |
+| `schema` | 否 | 当前固定为 `1`，省略时默认为 `1` |
 | `id` | 是 | 全局唯一、带命名空间的 Mod id |
 | `version` | 是 | 数字点版本，如 `1.0.0` |
-| `api` | 是 | 当前固定为 `1` |
-| `entrypoint` | 是 | `module:function` |
+| `api` | 否 | 当前固定为 `1`，省略时默认为 `1` |
+| `entrypoint` | 否 | 高级插件的 `module:function`；存在 `plugin.py` 时默认 `plugin:create_mod` |
 | `visibility` | 否 | `public`（默认）或发布工具识别的 `protected` |
 | `requires` | 否 | Mod 依赖及版本约束 |
 | `python_exports` | 否 | 暂时导出的顶层 Python 包 |
@@ -173,20 +173,22 @@ events:
 ```yaml
 states:
   wave:
+    factory: state:WaveState
     id: 12345
-    manifest:
-      label: 示例
-      index: 20
-      group: Customer
-      icon: waves
-      confirm: true
-      confirm_message: 请确认安全
+    label: 示例
+    index: 20
+    group: Customer
+    icon: waves
+    confirm: true
+    confirm_message: 请确认安全
     speed_profile: walk
     params:
       amplitude: 0.4
 ```
 
-状态 `id` 是可选 int32；`manifest.index` 是非负 UI 序号。重复 index 会自动重分配并告警。`params` 的类型和允许字段由插件工厂决定。
+`factory: module:Class` 用于没有 entrypoint 的约定加载。状态 `id` 是可选 int32；`index` 是 `manifest.index` 的简写和非负 UI 序号。`label/index/group/icon/confirm/confirm_message` 均可直接写，也可继续放在 `manifest` 中，但不能同时给出冲突值。重复 index 会自动重分配并告警。`params` 的类型和允许字段由类的 dataclass `Params` 或显式插件工厂决定。
+
+Schema 文件位于 `share/bxi_example_py_elf3/schema/mod.schema.json`。
 
 ### routes
 

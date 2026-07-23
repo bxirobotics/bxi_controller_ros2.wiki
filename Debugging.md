@@ -23,18 +23,22 @@ ros2 topic echo /simulation/state_machine_info
 
 - `mod.yaml` 是否位于内置 `mods/` 或 `mod_paths` 子树。
 - 安装后的 `share/bxi_example_py_elf3/mods/` 是否包含文件。
-- `schema/api` 是否为 `1`，id 和版本是否合法。
+- `schema/api` 若显式填写是否为 `1`，id 和版本是否合法。
 - 是否出现重复 id。
 - 日志是否打印 `Mod <id>@<version>: <root>`。
 
 ## Mod 加载失败
 
+- 先运行 `bxi-mod validate <Mod目录>`，再用 `bxi-mod inspect <Mod目录>` 查看合成结果。
+- `needs factory: module:Class`：无 entrypoint/plugin.py 的状态漏写约定 factory。
+- `factory ... must name a RobotControlState class`：模块、类名或继承关系错误。
 - `entrypoint module does not exist`：entrypoint 与文件名不一致。
 - `entrypoint is not callable`：冒号后的工厂不存在。
 - `state manifest/factory mismatch`：`states` 和 `state_factories` 键不同。
 - `requires missing/version`：依赖缺失或版本不匹配。
 - `dependency cycle`：Mod 依赖形成环。
 - `unknown params`：清单参数未被 `StateBuildContext` 消费。
+- `missing required param` / `must be ...`：dataclass 参数缺失或 YAML 类型错误。
 
 ## 模型找不到或没有加载
 

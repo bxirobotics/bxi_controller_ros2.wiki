@@ -4,10 +4,20 @@
 
 ## 1. 建立目录
 
+先使用脚手架：
+
+```bash
+bxi-mod new com.example.sin_wave \
+  --root src/bxi_example_py_elf3/mods \
+  --state sin_wave \
+  --template procedural \
+  --label 正弦摆动 \
+  --index 20
+```
+
 ```text
 src/bxi_example_py_elf3/mods/com.example.sin_wave/
   mod.yaml
-  plugin.py
   state.py
 ```
 
@@ -16,88 +26,39 @@ src/bxi_example_py_elf3/mods/com.example.sin_wave/
 `state.py`：
 
 ```python
-from __future__ import annotations
-
+from dataclasses import dataclass
 import math
-from typing import TYPE_CHECKING
 
-from bxi_example_py_elf3.utils.robot_state_base import RobotControlState
-from bxi_example_py_elf3.utils.transition_core import (
-    EntryFrameProvider,
-    MotorFrame,
-    RunningFrameProvider,
-)
-
-if TYPE_CHECKING:
-    from bxi_example_py_elf3.bxi_example_demo import BxiExample
+from bxi_example_py_elf3.utils.state_library import ProceduralState
 
 
-class SinWaveState(RobotControlState, EntryFrameProvider, RunningFrameProvider):
-    def __init__(self, name, state_id, *, amplitude, frequency):
-        super().__init__(name, state_id)
-        self.amplitude = amplitude
-        self.frequency = frequency
-        self.elapsed = 0.0
+@dataclass(frozen=True)
+class SinWaveParams:
+    joint: int = 4
+    amplitude: float = 0.25
+    frequency: float = 0.5
 
-    def on_enter(self, ctx: BxiExample) -> None:
-        self.elapsed = 0.0
 
-    def _frame(self, ctx: BxiExample, elapsed: float) -> MotorFrame:
-        qpos = ctx.joint_nominal_pos.copy()
-        qpos[15] += self.amplitude * math.sin(
-            2.0 * math.pi * self.frequency * elapsed
+class SinWaveState(ProceduralState[SinWaveParams]):
+    Params = SinWaveParams
+
+    def compute_frame(self, ctx, elapsed):
+        qpos = ctx.pos_last.copy()
+        qpos[self.params.joint] += self.params.amplitude * math.sin(
+            2.0 * math.pi * self.params.frequency * elapsed
         )
-        return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
-
-    def get_entry_frame(self, ctx: BxiExample) -> MotorFrame:
-        return self._frame(ctx, 0.0)
-
-    def sample_running_frame(self, ctx, dt, *, advance):
-        elapsed = self.elapsed + dt if advance else self.elapsed
-        frame = self._frame(ctx, elapsed)
-        if advance:
-            self.elapsed = elapsed
-        return frame
-
-    def on_update(self, ctx: BxiExample, dt: float) -> None:
-        self._apply_frame(
-            ctx, self.sample_running_frame(ctx, dt, advance=True)
-        )
+        return self.frame(ctx, qpos)
 ```
 
-## 3. 写工厂
+`ProceduralState` 已经实现进入帧、运行帧、时间重置和正常电机输出。`advance=False` 由基类保证不推进 `elapsed`。
 
-`plugin.py`：
-
-```python
-from bxi_example_py_elf3.utils.mod_system import ModDefinition, ModLoadContext
-
-from .state import SinWaveState
-
-
-def create_mod(context: ModLoadContext) -> ModDefinition:
-    return ModDefinition(
-        state_factories={
-            "sin_wave": lambda state: SinWaveState(
-                state.name,
-                state.state_id,
-                amplitude=state.float_param("amplitude", 0.25),
-                frequency=state.float_param("frequency", 0.5),
-            )
-        }
-    )
-```
-
-## 4. 写清单
+## 3. 写清单
 
 `mod.yaml`：
 
 ```yaml
-schema: 1
 id: com.example.sin_wave
 version: 1.0.0
-api: 1
-entrypoint: plugin:create_mod
 
 requires:
   - id: com.bxi.basic_actions
@@ -108,12 +69,13 @@ events:
 
 states:
   sin_wave:
-    manifest:
-      label: 正弦摆动
-      index: 20
-      group: Customer
-      icon: waves
+    factory: state:SinWaveState
+    label: 正弦摆动
+    index: 20
+    group: Customer
+    icon: waves
     params:
+      joint: 4
       amplitude: 0.25
       frequency: 0.5
 
@@ -129,12 +91,16 @@ routes:
     transition: dual_running_blend
 ```
 
-## 5. 构建和验证
+`schema/api` 省略时默认为 `1`。类上的 `Params` 让约定 factory 自动构造 dataclass，所以不需要 `plugin.py`。
+
+## 4. 构建和验证
 
 ```bash
 colcon build --packages-select bxi_example_py_elf3 \
   --symlink-install --merge-install
 source install/setup.bash
+bxi-mod validate src/bxi_example_py_elf3/mods/com.example.sin_wave
+bxi-mod inspect src/bxi_example_py_elf3/mods/com.example.sin_wave
 ```
 
 启动日志应包含：
@@ -147,10 +113,12 @@ Mod com.example.sin_wave@1.0.0
 
 ## 检查清单
 
-1. 清单状态名与 factory 键完全一致。
+1. `factory: state:SinWaveState` 的模块和类存在。
 2. 跨 Mod 引用有完整名称和 `requires`。
-3. 参数全部通过 `StateBuildContext` 消费。
-4. `advance=False` 不推进 elapsed。
+3. 参数名与 dataclass 字段一致、类型正确。
+4. `ProceduralState` 的 `advance=False` 不推进 elapsed。
 5. index 与现有状态错开；若冲突会自动调整并告警。
 
 下一课：[模型动作状态](Hands-On-Model-State)。
+
+要继续把这个状态逐步升级成模型、Resource、自定义 Transition、ROS 和 Driver，进入 [渐进式状态实战](Progressive-State-Tutorial)。
