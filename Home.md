@@ -4,6 +4,8 @@
 
 > **第一次接触本项目？** 从 [创建第一个自定义状态 Mod](Hands-On-Custom-State) 开始。完成后，你会得到一个能够加载、校验和进入的两文件 Mod。
 
+> **命令约定：** 本 Wiki 的源码开发命令默认从仓库根目录执行，并使用 `./tools/bxi-mod`。只有完成 `colcon build` 且执行 `source install/setup.bash` 后，才可以使用裸命令 `bxi-mod`。
+
 ## 新用户阅读路径
 
 只按下面三步阅读，不需要先通读全部架构文档。

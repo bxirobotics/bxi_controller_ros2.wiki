@@ -10,14 +10,20 @@
 
 - 一个可被自动发现的 `com.example.sin_wave` Mod；
 - 一个带强类型参数的 `ProceduralState`；
-- 一组能够通过 `bxi-mod validate/inspect` 的状态和 routes。
+- 一组能够通过 `./tools/bxi-mod validate/inspect` 的状态和 routes。
 
 ## 1. 建立目录
 
-先使用脚手架：
+先确认终端位于仓库根目录：
 
 ```bash
-bxi-mod new com.example.sin_wave \
+cd ~/bxi_rl_controller_ros2_example
+```
+
+源码仓库中的工具可直接运行，不要求提前安装 Python 包：
+
+```bash
+./tools/bxi-mod new com.example.sin_wave \
   --root src/bxi_example_py_elf3/mods \
   --state sin_wave \
   --template procedural \
@@ -109,9 +115,11 @@ routes:
 colcon build --packages-select bxi_example_py_elf3 \
   --symlink-install --merge-install
 source install/setup.bash
-bxi-mod validate src/bxi_example_py_elf3/mods/com.example.sin_wave
-bxi-mod inspect src/bxi_example_py_elf3/mods/com.example.sin_wave
+./tools/bxi-mod validate src/bxi_example_py_elf3/mods/com.example.sin_wave
+./tools/bxi-mod inspect src/bxi_example_py_elf3/mods/com.example.sin_wave
 ```
+
+如果已经执行过本节下面的构建与 `source install/setup.bash`，也可以把 `./tools/bxi-mod` 简写为 `bxi-mod`。
 
 启动日志应包含：
 

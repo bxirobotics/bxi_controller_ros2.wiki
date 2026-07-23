@@ -6,7 +6,7 @@
 
 | 现象 | 首先检查 |
 | --- | --- |
-| `bxi-mod validate` 失败 | Mod 清单、factory、依赖和参数 |
+| `./tools/bxi-mod validate` 失败 | Mod 清单、factory、依赖和参数 |
 | 按键没有消息 | `sources -> controls -> outputs` |
 | 有 `/motion_commands` 但不切状态 | Mod `events` 和当前状态的 route |
 | 状态已切换但没有正确输出 | `on_enter/on_update` 和 MotorFrame |
@@ -43,7 +43,7 @@ ros2 topic echo /simulation/state_machine_info
 
 ## Mod 加载失败
 
-- 先运行 `bxi-mod validate <Mod目录>`，再用 `bxi-mod inspect <Mod目录>` 查看合成结果。
+- 在仓库根目录先运行 `./tools/bxi-mod validate <Mod目录>`，再用 `./tools/bxi-mod inspect <Mod目录>` 查看合成结果。裸命令 `bxi-mod` 要求当前终端已经 `source install/setup.bash`。
 - `needs factory: module:Class`：无 entrypoint/plugin.py 的状态漏写约定 factory。
 - `factory ... must name a RobotControlState class`：模块、类名或继承关系错误。
 - `entrypoint module does not exist`：entrypoint 与文件名不一致。

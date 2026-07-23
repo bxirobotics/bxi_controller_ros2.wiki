@@ -178,12 +178,13 @@ requires:
 日常使用：
 
 ```bash
-bxi-mod new com.example.wave --state wave --template procedural
-bxi-mod validate path/to/com.example.wave
-bxi-mod inspect path/to/com.example.wave
+cd ~/bxi_rl_controller_ros2_example
+./tools/bxi-mod new com.example.wave --state wave --template procedural
+./tools/bxi-mod validate path/to/com.example.wave
+./tools/bxi-mod inspect path/to/com.example.wave
 ```
 
-CLI 的仓库实现位于 `tools/bxi-mod`，构建时安装到前缀的 `bin/`；它不是机器人运行时 Python 包的一部分。
+CLI 的仓库实现位于 `tools/bxi-mod`，可在仓库根目录直接执行，不要求预先安装。构建时它也会安装到前缀的 `bin/`；执行 `source install/setup.bash` 后才可使用裸命令 `bxi-mod`。它不是机器人运行时 Python 包的一部分。
 
 编辑器可使用安装到 `share/bxi_example_py_elf3/schema/mod.schema.json` 的 JSON Schema。
 

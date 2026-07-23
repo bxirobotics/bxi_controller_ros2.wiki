@@ -38,17 +38,17 @@ PoseState
 
 ## 0. 准备与验证闭环
 
-源码工作区先构建一次：
+本文命令默认从仓库根目录执行。源码工具不要求先构建：
 
 ```bash
-colcon build --packages-select bxi_example_py_elf3
-source install/setup.bash
+cd ~/bxi_rl_controller_ros2_example
+./tools/bxi-mod --help
 ```
 
 用脚手架生成第一个 Mod：
 
 ```bash
-bxi-mod new com.example.wave \
+./tools/bxi-mod new com.example.wave \
   --root ~/bxi_mods \
   --state wave \
   --template pose \
@@ -74,9 +74,18 @@ mod_paths:
 每改完一级先运行：
 
 ```bash
-bxi-mod validate ~/bxi_mods/com.example.wave
-bxi-mod inspect ~/bxi_mods/com.example.wave
+./tools/bxi-mod validate ~/bxi_mods/com.example.wave
+./tools/bxi-mod inspect ~/bxi_mods/com.example.wave
 ```
+
+要启动 ROS 节点时再构建工作区：
+
+```bash
+colcon build --packages-select bxi_example_py_elf3
+source install/setup.bash
+```
+
+完成 `source` 后，安装目录的 `bin/` 已加入 `PATH`，此时可以把 `./tools/bxi-mod` 简写为 `bxi-mod`。新终端没有执行 `source install/setup.bash` 时，裸命令不可用。
 
 `validate` 会真正加载 Mod 并构造状态；`inspect` 还会显示依赖顺序、完整状态名、最终 UI index 和 routes。重复 index 不会退出：先声明的状态保留原值，冲突状态会移动到下一个空闲 index，并打印告警。
 
@@ -670,7 +679,7 @@ outputs:
 
 每次只证明当前层正确，再升一级：
 
-- `bxi-mod validate` 通过，`inspect` 中完整名称、index 和 route 正确。
+- `./tools/bxi-mod validate` 通过，`inspect` 中完整名称、index 和 route 正确。
 - 仿真中先验证关节顺序、范围、第一帧、退出帧和 `advance=False`。
 - dataclass 不保留无用参数；错误字段能在加载期失败。
 - 模型资源没有在 import 或状态 `__init__()` 阶段加载。
