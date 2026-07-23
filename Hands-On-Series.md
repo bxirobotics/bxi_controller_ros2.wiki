@@ -1,88 +1,42 @@
-# 手把手系列总览
+# 专题教程索引
 
-这组课程以当前 Mod 架构为准。完成后应能独立交付一个带状态、模型、按键、过渡、热重载和发布属性的客户 Mod。
+本页是教程目录，不要求按编号全部阅读。第一次使用请先完成基础路径，再根据任务选择专题。
 
-第一次接触框架，先完成 [从两文件状态到自定义 Driver](Progressive-State-Tutorial)。它固定使用同一个 Mod ID、状态名和 routes，依次完成：
+> **推荐起点：** [创建第一个自定义状态 Mod](Hands-On-Custom-State)
 
-```text
-PoseState -> ProceduralState -> PolicyState / MotionReplayState
--> RobotControlState -> Resource -> Transition -> ROS -> Driver
-```
+## 基础路径
 
-下面的专题课再对每个高级方向展开。
+| 顺序 | 教程 | 目标 |
+| --- | --- | --- |
+| 1 | [创建第一个自定义状态 Mod](Hands-On-Custom-State) | 建立、校验并加载两文件 Mod |
+| 2 | [Mod 状态开发进阶指南](Mod-State-Development-Guide) | 从 PoseState 逐步升级到高级扩展点 |
+| 3 | [绑定按键并接入 Mod 路由](Hands-On-Controller-Binding) | 用键盘、手柄或 CRSF 触发状态 |
 
-## 学习路径
+完成这三项后，已经可以独立开发普通客户动作。
 
-### 第 1 课：自定义状态 Mod
+## 模型与真机部署
 
-[开始学习](Hands-On-Custom-State)
+| 教程 | 何时需要 |
+| --- | --- |
+| [把模型动作封装成 Mod](Hands-On-Model-State) | 接入 ONNX、NPZ、动作回放和模型预热 |
+| [把模型从仿真带到真机](Hands-On-Sim2Real) | 校验 observation、action、关节顺序和真机安全 |
 
-- 创建两文件 Mod，再按需增加 `plugin.py`。
-- 从 `PoseState`/`ProceduralState` 开始，按需下沉到 `RobotControlState`。
-- 用 dataclass 或 `StateBuildContext` 读取参数。
-- 在清单中声明依赖、状态和 route。
+## 状态切换
 
-### 第 2 课：模型动作 Mod
+| 教程 | 何时需要 |
+| --- | --- |
+| [在 Mod 内写自定义过渡](Hands-On-Custom-Transition) | 内置 transition 无法表达目标切换过程 |
+| [使用双状态运行混合](Hands-On-Dual-Running-Blend) | 切换期间需要同时采样两个动态状态 |
 
-[开始学习](Hands-On-Model-State)
+## 系统扩展与交付
 
-- 把 `.npz/.onnx` 放进 `assets/`。
-- 使用 `ResourceKey` 和惰性 `ResourceHandle`。
-- 在 `on_prepare()` 预热。
-- 处理播放结束、暂停和安全退出。
+| 教程 | 何时需要 |
+| --- | --- |
+| [编写 UDP 自定义输入 Driver](Hands-On-Custom-Input-Driver) | 接入一种新的设备或通信协议 |
+| [工程化组合示例](Hands-On-High-Ceiling) | 组合多个 Mod、资源、热重载和发布保护 |
 
-### 第 3 课：控制器绑定
+## 教程与参考手册的区别
 
-[开始学习](Hands-On-Controller-Binding)
-
-- 从 source 到 control 再到 edge output。
-- 一个 Mod event 同时支持键盘、手柄和 CRSF。
-- 从 `/motion_commands` 追踪到完整状态名。
-
-### 第 4 课：Mod 内自定义过渡
-
-[开始学习](Hands-On-Custom-Transition)
-
-- 实现 `SingleClassTransition`。
-- 由 entrypoint 导入并参与热重载回滚。
-- 用状态能力协议做加载期验证。
-
-### 第 5 课：双状态运行混合
-
-[开始学习](Hands-On-Dual-Running-Blend)
-
-- 实现 `RunningFrameProvider`。
-- 理解 `sample_from/to` 和 `advance_from/to`。
-- 在 Mod route 中使用系统共享 profile。
-
-### 第 6 课：自定义输入驱动
-
-[开始学习](Hands-On-Custom-Input-Driver)
-
-- 实现非阻塞设备驱动和工厂。
-- 接入设备优先级、抢占和断连回退。
-- Driver 只输出 raw signal。
-
-### 第 7 课：工程化组合
-
-[开始学习](Hands-On-High-Ceiling)
-
-- 拆分动作、资源和依赖。
-- 配置热重载、发布保护和离线自检。
-- 建立可维护的命名、index 和安全策略。
-
-### 第 8 课：Sim2Real
-
-[开始学习](Hands-On-Sim2Real)
-
-- 明确策略输入输出和关节顺序。
-- 在仿真、低增益和真机之间分阶段验证。
-- 把模型版本和运行参数封装进 Mod。
-
-## 读完后的能力
-
-- 无需修改状态机核心即可新增动作。
-- 无需把模型挂到节点属性即可共享和释放资源。
-- 能解释完整名称、Mod 依赖和发布闭包。
-- 能定位输入、事件、route、过渡和状态输出中的故障层。
-- 能用 `visibility: protected` 安全地产生公开版本。
+- 教程给出从文件创建到验证的完整操作顺序。
+- 参考手册用于查询字段、接口和边界条件。
+- 遇到报错先看 [调试、验证与常见问题](Debugging)，不要从头重读所有教程。

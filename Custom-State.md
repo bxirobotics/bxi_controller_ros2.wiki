@@ -1,8 +1,8 @@
 # 自定义状态
 
-自定义状态必须由某个 Mod 提供。最小组成只有状态类和 `mod.yaml`；共享资源或注册高级扩展时再增加 `plugin.py`。完整渐进路线见 [从低地板到高天花板实战](Progressive-State-Tutorial)。
+自定义状态必须由某个 Mod 提供。最小组成只有状态类和 `mod.yaml`；共享资源或注册高级扩展时再增加 `plugin.py`。完整渐进路线见 [Mod 状态开发进阶指南](Mod-State-Development-Guide)。
 
-## 最低地板：PoseState
+## 基础接口：PoseState
 
 ```yaml
 id: com.example.hold

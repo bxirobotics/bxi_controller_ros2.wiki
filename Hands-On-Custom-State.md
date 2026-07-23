@@ -2,6 +2,16 @@
 
 本课创建 `com.example.sin_wave`，从基础走路状态进入正弦摆动，再按正常模式键返回。
 
+> **适合第一次接触框架的开发者。** 本课只涉及两个文件，不要求先理解 Resource、Transition 或状态机内部实现。
+
+## 完成结果
+
+完成本课后，你将得到：
+
+- 一个可被自动发现的 `com.example.sin_wave` Mod；
+- 一个带强类型参数的 `ProceduralState`；
+- 一组能够通过 `bxi-mod validate/inspect` 的状态和 routes。
+
 ## 1. 建立目录
 
 先使用脚手架：
@@ -121,4 +131,4 @@ Mod com.example.sin_wave@1.0.0
 
 下一课：[模型动作状态](Hands-On-Model-State)。
 
-要继续把这个状态逐步升级成模型、Resource、自定义 Transition、ROS 和 Driver，进入 [渐进式状态实战](Progressive-State-Tutorial)。
+要继续把这个状态逐步升级成模型、Resource、自定义 Transition、ROS 和 Driver，进入 [Mod 状态开发进阶指南](Mod-State-Development-Guide)。

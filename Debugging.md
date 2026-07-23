@@ -1,5 +1,19 @@
 # 调试、验证与常见问题
 
+> **先定位故障层，再查看具体章节。** 不要同时修改输入 YAML、Mod route、Transition 和状态代码。
+
+## 快速定位
+
+| 现象 | 首先检查 |
+| --- | --- |
+| `bxi-mod validate` 失败 | Mod 清单、factory、依赖和参数 |
+| 按键没有消息 | `sources -> controls -> outputs` |
+| 有 `/motion_commands` 但不切状态 | Mod `events` 和当前状态的 route |
+| 状态已切换但没有正确输出 | `on_enter/on_update` 和 MotorFrame |
+| 切换过程跳变或报 capability 错误 | Transition 与 Entry/RunningFrameProvider |
+| 修改后没有生效 | 热重载监控范围和回滚日志 |
+| 模型文件报错 | Resource asset 路径、loader 和预热阶段 |
+
 ## 构建
 
 ```bash
