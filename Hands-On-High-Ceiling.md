@@ -1,340 +1,125 @@
-# 手把手 7：把示例升级到工程上限
+# 手把手 7：工程化组合示例
 
-本课把前面课程组合起来，构建一个接近工程上限的完整示例。
+本课把前几课的单状态示例升级成可独立部署的客户动作包。
 
-目标：
-
-```text
-SinWaveState
-  -> 支持键盘、手柄、UDP driver 三种入口
-  -> 支持安全确认
-  -> 使用自定义过渡
-  -> 可切换到双状态运行混合过渡
-  -> 支持 pause action
-  -> 有自动返回
-  -> 状态图可视化
-  -> 发布时可保护删除
-```
-
-## 1. 最终状态机事件规划
-
-我们规划三个 event：
+## 推荐目录
 
 ```text
-sin_wave
-toggle_sin_pause
-normal
+/opt/bxi/mods/com.customer.motion_pack/
+  mod.yaml
+  plugin.py
+  walk_state.py
+  gesture_state.py
+  transitions.py
+  assets/
+    locomotion.onnx
+    gesture.npz
+    gesture.onnx
 ```
 
-`remote_events`：
+系统 YAML 只追加根：
 
 ```yaml
-remote_events:
-  sin_wave:
-    slot: btn_10
-    value: 5
-  toggle_sin_pause:
-    slot: btn_9
-    value: 1
-  normal:
-    slot: btn_1
-    value: 1
+mod_paths:
+  - /opt/bxi/mods
 ```
 
-## 2. 最终遥控器 command 规划
-
-我们规划两个 command：
-
-```text
-command.sin_wave
-command.toggle_sin_pause
-```
-
-输入来源：
-
-- 键盘：`z + 0` 进入 `sin_wave`。
-- 手柄：`trigger.left + trigger.right + button.west` 进入。
-- UDP：`udp.mode=high + udp.button.a` 进入。
-- pause：键盘 `p` 或手柄 `button.west` 单独按。
-
-## 3. sources 汇总
-
-键盘：
+## 清单规划
 
 ```yaml
-sources:
-  keyboard:
-    type: keyboard
-    signals:
-      keyboard.arm: {from: keyboard.key, key: "z"}
-      keyboard.sin_wave: {from: keyboard.key, key: "0"}
-      keyboard.pause: {from: keyboard.key, key: "p"}
-```
+schema: 1
+id: com.customer.motion_pack
+version: 1.2.0
+api: 1
+entrypoint: plugin:create_mod
+requires:
+  - {id: com.bxi.basic_actions, version: ">=1,<2"}
 
-UDP：
+events:
+  customer_walk: {slot: btn_10, value: 8}
+  customer_gesture: {slot: btn_10, value: 9}
+  toggle_pause: {slot: btn_9, value: 1}
 
-```yaml
-sources:
-  udp:
-    type: udp
-    bind: 0.0.0.0
-    port: 14550
-    signals:
-      udp.vx: {from: udp.vx, timeout_ms: 500, failsafe: 0.0}
-      udp.vy: {from: udp.vy, timeout_ms: 500, failsafe: 0.0}
-      udp.yaw: {from: udp.yaw, timeout_ms: 500, failsafe: 0.0}
-      udp.a: {from: udp.a, timeout_ms: 500, failsafe: 0.0}
-      udp.mode: {from: udp.mode, timeout_ms: 500, failsafe: 0.0}
-```
+speed_profiles:
+  customer_walk:
+    vx_scale: 0.5
+    vx_min: -0.3
+    vx_max: 0.5
+    vy_scale: 0.3
+    yaw_scale: 0.5
 
-## 4. controls 汇总
-
-```yaml
-controls:
-  keyboard.arm: {type: bool, inputs: [{source: keyboard.arm}]}
-  keyboard.sin_wave: {type: bool, inputs: [{source: keyboard.sin_wave}]}
-  keyboard.pause: {type: bool, inputs: [{source: keyboard.pause}]}
-
-  udp.button.a:
-    type: bool
-    threshold: 0.5
-    inputs: [{source: udp.a}]
-
-  udp.mode:
-    type: enum
-    default: middle
-    hysteresis: 0.03
-    inputs: [{source: udp.mode}]
-    positions:
-      low: [-1.0, -0.35]
-      middle: [-0.34, 0.34]
-      high: [0.35, 1.0]
-
-  command.sin_wave:
-    type: bool
-    inputs:
-      - when:
-          any:
-            - [keyboard.arm, keyboard.sin_wave]
-            - [trigger.left, trigger.right, button.west]
-            - [udp.mode=high, udp.button.a]
-        value: true
-
-  command.toggle_sin_pause:
-    type: bool
-    inputs:
-      - when:
-          any:
-            - [keyboard.pause]
-            - all:
-                - button.west
-                - released: shoulder.left
-                - released: shoulder.right
-        value: true
-```
-
-这个例子教会你：简单组合用短数组，复杂条件用显式 `all`。`released` 这种 map 条件不要硬塞进一行短数组里，显式展开更稳。
-
-## 5. outputs 汇总
-
-```yaml
-outputs:
-  conflict_policy: first_wins
-  publish_on_change: true
-
-  analog:
-    vel_des.x:
-      controls: [move.vx, udp.move.vx]
-      mix: max_abs
-    vel_des.y:
-      controls: [move.vy, udp.move.vy]
-      mix: max_abs
-    yawdot_des:
-      controls: [move.yaw, udp.move.yaw]
-      mix: max_abs
-
-  edge:
-    - output: btn_10=5
-      when: [command.sin_wave]
-    - output: btn_9=1
-      when: [command.toggle_sin_pause]
-```
-
-状态切换和 pause 都用 `edge`，避免每帧重复触发。
-
-## 6. 自定义过渡 profile
-
-来自前面的过渡课程：
-
-```yaml
 transition_profiles:
-  pose_blend_switch:
-    type: pose_gain_blend
-    duration: 0.4
-    curve: smoothstep
+  safe_entry:
+    type: sequence
+    steps:
+      - {type: hold, duration: 0.02}
+      - type: entry_gain_ramp
+        duration: 0.8
+        kp_from: zero
+        kd_from: target
 
-  running_blend_switch:
-    type: running_blend
-    duration: 0.3
-    curve: smoothstep
-    sample_from: true
-    sample_to: true
-    advance_from: false
-    advance_to: false
-```
-
-`pose_blend_switch` 适合只对齐目标状态第一帧；`running_blend_switch` 适合两个状态都要在过渡期间持续生成动作的场景。
-
-## 7. 状态配置
-
-```yaml
 states:
-  normal:
-    behavior: NormalState
-    speed_profile: normal
-    transitions:
-      on_event:
-        sin_wave:
-          to: sin_wave
-          transition: pose_blend_switch
+  customer_walk:
+    manifest: {label: 客户步态, index: 30, group: Customer}
+    speed_profile: customer_walk
+  customer_gesture:
+    manifest:
+      label: 客户动作
+      index: 31
+      group: Customer
+      confirm: true
+      confirm_message: 请确保周围安全
 
-  sin_wave:
-    behavior: SinWaveState
-    params:
-      joint: 22
-      amplitude: 0.4
-      frequency: 1.0
-      duration: 0.0
-    transitions:
-      on_event:
-        normal:
-          to: normal
-          transition:
-            profile: pose_blend_switch
-            duration: 0.2
-        zero_torque: zero_torque
-        toggle_sin_pause:
-          action: toggle_sin_pause
-      after:
-        - seconds: 6.0
-          to: normal
-          transition: soft_switch
+routes:
+  - {from: com.bxi.basic_actions/normal, event: customer_walk, to: customer_walk, transition: safe_entry}
+  - {from: com.bxi.basic_actions/normal, event: customer_gesture, to: customer_gesture, transition: safe_entry}
+  - {from: customer_walk, event: com.bxi.basic_actions/normal, to: com.bxi.basic_actions/normal, transition: dual_running_blend}
+  - {from: customer_gesture, event: com.bxi.basic_actions/normal, to: com.bxi.basic_actions/normal, transition: dual_running_blend}
+  - {from: customer_gesture, event: toggle_pause, action: toggle_pause}
+  - {from: customer_gesture, event: com.bxi.basic_actions/zero_torque, to: com.bxi.basic_actions/zero_torque}
 ```
 
-这里同时展示：
+## 插件边界
 
-- 事件切状态。
-- action 不切状态。
-- after 自动返回。
-- inline transition 覆盖。
-- `normal` 声明 `speed_profile`，并由 `NormalState.get_cmd_vel(ctx)` 使用速度输入。
-- `sin_wave` 没有 `speed_profile`，所以它默认不受摇杆速度影响。
+- 资源 factory 只解析 Mod 内资产。
+- 两个状态共享的模型只注册一次。
+- 所有清单参数由 `StateBuildContext` 消费。
+- 业务过渡模块由 `plugin.py` 顶层导入。
+- 状态的 ROS 资源在 `on_bind/on_unbind` 对称管理。
 
-## 8. 状态图导出
+## 安全策略
+
+- 高风险入口使用 `manifest.confirm`。
+- 姿态异常时主动请求 `com.bxi.basic_actions/zero_torque`。
+- 模型完成时明确返回基础 normal 或 pd_brake。
+- 进入模型前预热，过渡取消时撤销临时状态。
+- 真机默认速度 profile 从保守范围开始。
+
+## 热重载验证
+
+分别测试：
+
+1. 修改清单参数成功重载。
+2. 替换模型成功重载。
+3. 故意制造工厂/状态键不匹配，确认旧运行时继续工作。
+4. 删除当前状态所在 Mod，确认按系统 initial state 回退。
+5. 过渡中修改文件，确认重载延后。
+
+## 发布策略
+
+整个客户包需要从公开版删除时添加：
 
 ```yaml
-graph:
-  validate: true
-  export:
-    dot: /tmp/elf3_state_machine.dot
-    mermaid: /tmp/elf3_state_machine.mmd
+visibility: protected
 ```
 
-启动后查看：
+随后运行 sanitizer 自检。若只保护其中一个动作，应先把它拆成独立 Mod；发布工具不会裁剪包内单个状态。
 
-```bash
-cat /tmp/elf3_state_machine.mmd
-```
+## 工程化检查
 
-你应该看到类似：
-
-```text
-stateDiagram-v2
-    [*] --> zero_torque
-    normal --> sin_wave: sin_wave [pose_blend_switch]
-    sin_wave --> normal: normal [inline...]
-```
-
-## 9. 调试状态机信息
-
-```bash
-ros2 topic echo /simulation/state_machine_info
-```
-
-重点看：
-
-- `events` 是否出现 `sin_wave`。
-- `current.name` 是否进入 `sin_wave`。
-- `transition.type` 是否是 `pose_gain_blend`。
-- 过渡快照中的插件字段是否符合配置。
-- `pending` 是否为空或符合 delay。
-
-## 10. 发布保护
-
-如果 `sin_wave` 也属于内部状态，可以加入：
-
-```yaml
-protected_states:
-  <state_name>:
-    behavior: <StateClassName>
-    model_keys: []
-    files: []
-```
-
-如果状态已经拆到独立文件，未来可以增强脚本直接删文件。当前清单仍然能表达：
-
-- 删除状态。
-- 自动删除只服务该状态的 event 和遥控器入口。
-- 删除引用 event 的遥控器 binding。
-- 删除 behavior class。
-
-## 11. 这个例子展示了哪些上限
-
-输入层上限：
-
-- 键盘、手柄、UDP driver 混合。
-- 轴、按钮、enum 三档开关统一。
-- 复杂组合键用 `command.*` 管理。
-
-输出层上限：
-
-- `analog` 支持多个 control 混合。
-- `edge` 支持一次性事件。
-- `level` 可继续兼容旧持续按钮。
-
-状态机上限：
-
-- event 切换。
-- action。
-- after 自动转移。
-- inline transition。
-- graph 自检和导出。
-
-过渡层上限：
-
-- 自动发现的独立插件类。
-- `ConfigReader` 严格验证的插件字段。
-- 可选状态能力 Protocol。
-- 状态进入帧。
-- 姿态和 gain 同时渐变。
-- 双状态运行并混合输出。
-
-发布层上限：
-
-- 高危状态、event、模型、文件发布时删除。
-- 非保护引用保留并 warning。
-
-## 12. 工程化 checklist
-
-```text
-1. 每个物理输入都先变成 source。
-2. 业务组合只写 controls。
-3. outputs 不直接写复杂物理按键逻辑。
-4. 状态切换用 remote_events。
-5. 状态类只关心当前状态运行逻辑。
-6. 状态私有变量放 self。
-7. 过渡插件放顶层 transitions/，共享核心放 utils/transition_core.py。
-8. 过渡参数由各插件通过 ConfigReader 声明。
-9. driver 不写业务状态名。
-10. 发布保护只通过 release_protection.yaml 描述。
-```
+1. Mod id、资源 key、过渡 type 全局唯一。
+2. 跨 Mod route 均有依赖。
+3. index 使用团队预留区间；自动重分配只作兜底。
+4. 输入输出槽位已与遥控器配置对齐。
+5. 所有状态能力满足实际 transition profile。
+6. 仿真、热重载失败回滚和公开树都已验证。

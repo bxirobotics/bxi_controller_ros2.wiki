@@ -1,18 +1,19 @@
-# 状态机 YAML 配置
+# 状态机基础配置
 
-状态机配置文件：
+当前状态图由两部分合成：
 
-```text
-src/bxi_example_py_elf3/config/elf3_state_machine.yaml
-```
+1. `config/elf3_state_machine.yaml`：系统级配置。
+2. 每个 Mod 的 `mod.yaml`：状态、事件、速度、私有过渡 profile 和路由。
 
-它负责声明状态、事件、状态间的边、过渡插件配置、速度配置，以及状态图检查和导出。
+不要再把 `states` 或 `remote_events` 写进系统 YAML；加载器会用 Mod 贡献重新生成这些字段。
 
-## 1. 顶层结构
+## 系统 YAML
 
 ```yaml
-initial_state: zero_torque
-default_transition: instant
+initial_state: com.bxi.basic_actions/zero_torque
+
+mod_paths:
+  - /opt/bxi/mods
 
 graph:
   validate: true
@@ -20,76 +21,6 @@ graph:
     dot: /tmp/elf3_state_machine.dot
     mermaid: /tmp/elf3_state_machine.mmd
 
-remote_events: {}
-transition_profiles: {}
-speed_profiles: {}
-states: {}
-```
-
-`default_transition` 必须引用 `transition_profiles` 中已经声明的 profile。状态机核心不内置任何具体过渡名称；当前配置把普通的 `instant` profile 选作默认值。
-
-## 2. initial_state
-
-```yaml
-initial_state: zero_torque
-```
-
-启动时进入的状态，必须存在于 `states`。不写时使用 `states` 中第一个状态，但建议总是显式声明。
-
-## 3. graph
-
-```yaml
-graph:
-  validate: true
-  export:
-    dot: /tmp/elf3_state_machine.dot
-    mermaid: /tmp/elf3_state_machine.mmd
-```
-
-- `validate`：启动时检查状态图，默认开启。
-- `export.dot`：可选，导出 Graphviz dot 文件。
-- `export.mermaid`：可选，导出 Mermaid 文件。
-
-图检查会发现：
-
-- 目标状态不存在。
-- profile 或插件类型不存在。
-- 过渡所需的状态能力没有实现。
-- event 未在 `remote_events` 声明。
-- 状态从初始状态不可达。
-- 状态没有任何输出边。
-- `after` 自动边形成循环。
-
-错误会阻止启动；warning 用于提示可能的配置问题。
-
-## 4. remote_events
-
-`remote_events` 把 `MotionCommands` 字段转换成命名事件：
-
-```yaml
-remote_events:
-  normal_event:
-    slot: btn_1
-    value: 1
-```
-
-- map key 是状态机事件名。
-- `slot` 是 `MotionCommands` 字段名。
-- `value` 是触发值。
-- 如果值相比该事件上次观察到的值没有变化，不会重复触发。
-
-也可以用字符串简写，表示 slot 任意变化时触发：
-
-```yaml
-remote_events:
-  any_btn_1_change: btn_1
-```
-
-## 5. transition_profiles
-
-每个 profile 都是某个过渡插件的一份可复用配置，必须用 `type` 指定插件：
-
-```yaml
 default_transition: instant
 
 transition_profiles:
@@ -103,8 +34,7 @@ transition_profiles:
   first_frame_switch:
     type: sequence
     steps:
-      - type: hold
-        duration: 0.02
+      - {type: hold, duration: 0.02}
       - type: entry_gain_ramp
         duration: 1.0
         kp_from: zero
@@ -120,264 +50,117 @@ transition_profiles:
     advance_to: false
 ```
 
-profile 名只是配置引用名；插件由 `type` 决定。未知字段会在加载时直接报错，避免拼写错误被静默忽略。
+`initial_state` 必须使用完整状态名。`mod_paths` 只追加搜索根；安装包内置 `mods/` 始终扫描。
 
-### 5.1 instant
+## Mod 事件
 
 ```yaml
-type: instant
+events:
+  activate: {slot: btn_10, value: 8}
+  toggle_pause: {slot: btn_9, value: 1}
 ```
 
-零时长切换。它仍是普通插件，只是被当前 YAML 选为了默认 profile。
+运行时名称分别为 `mod-id/activate` 和 `mod-id/toggle_pause`。`value` 省略时表示槽位任意变化；通常推荐明确 value。
 
-### 5.2 hold
+## Mod 状态
 
 ```yaml
-type: hold
-duration: 0.02
+states:
+  wave:
+    id: 12345                 # 可选；默认由完整名称稳定计算
+    manifest:
+      label: 波浪动作
+      index: 20
+      group: Customer
+      icon: waves
+      confirm: true
+      confirm_message: 请确认周围安全
+    speed_profile: walk
+    params:
+      amplitude: 0.4
 ```
 
-保持过渡开始前最后一帧电机目标。
+`manifest.index` 是界面排序号，不是状态机 id。重复 index 会自动重新分配并告警。`params` 必须由工厂的 `StateBuildContext` 完整消费。
 
-### 5.3 entry_gain_ramp
+## 速度 profile
 
 ```yaml
-type: entry_gain_ramp
-duration: 1.0
-kp_from: zero
-kd_from: target
+speed_profiles:
+  walk:
+    vx_scale: 1.0
+    vx_min: -1.0
+    vx_max: 1.0
+    vy_scale: 0.5
+    yaw_scale: 1.5
 ```
 
-固定使用目标状态的进入帧位置，并插值 `kp/kd`。目标状态必须实现 `EntryFrameProvider`。
+状态写 `speed_profile: walk` 时会自动解析成当前 Mod 的 `mod-id/walk`。状态代码通过 `self.get_cmd_vel(ctx)` 获取处理后的速度。
 
-`kp_from` 和 `kd_from` 支持：
+## 路由
 
-- `current`：当前实际输出增益。
-- `zero`：全零增益。
-- `target`：目标进入帧增益。
-
-### 5.4 running_blend
+所有边放在 `routes`，不写进 `states.*.transitions`：
 
 ```yaml
-type: running_blend
-duration: 0.3
-curve: smoothstep
-sample_from: true
-sample_to: true
-advance_from: false
-advance_to: false
+routes:
+  - from: com.bxi.basic_actions/normal
+    event: activate
+    to: wave
+    transition: soft_switch
+
+  - from: wave
+    event: com.bxi.basic_actions/normal
+    to: com.bxi.basic_actions/normal
+    transition:
+      profile: dual_running_blend
+      duration: 0.8
+
+  - from: wave
+    event: toggle_pause
+    action: toggle_pause
+
+  - from: wave
+    event: stop
+    to: com.bxi.basic_actions/zero_torque
+    delay: 0.2
 ```
 
-- `curve`：`linear`、`smoothstep` 或 `smootherstep`。
-- `sample_from`：是否向源状态请求运行帧。
-- `sample_to`：是否向目标状态请求运行帧。
-- `advance_from`：采样源状态时是否推进其内部时间。
-- `advance_to`：采样目标状态时是否推进其内部时间。
+规则：
 
-启用采样的一侧必须实现 `RunningFrameProvider`。目标状态始终必须实现 `EntryFrameProvider`，它也是目标侧采样返回 `None` 时的稳定后备帧。源状态采样返回 `None` 时使用过渡开始前的最后电机帧。
+- 本地 `from/event/to` 自动限定到当前 Mod。
+- 包含 `/` 的值视为完整名称。
+- 一条 route 至少包含 `to` 或 `action`。
+- `transition` 可为 profile 名、内联对象或 `{profile: ..., 覆盖字段...}`。
+- 同一源状态和同一事件只能有一条 route。
 
-### 5.5 sequence
+## Mod 私有过渡 profile
 
 ```yaml
-type: sequence
-steps:
-  - type: hold
-    duration: 0.02
-  - type: entry_gain_ramp
-    duration: 1.0
+transition_profiles:
+  wave_entry:
+    type: entry_gain_ramp
+    duration: 0.6
     kp_from: zero
     kd_from: target
 ```
 
-顺序执行多个过渡。`steps` 不能为空，每一步都是完整的内联过渡配置，也可以继续嵌套 `sequence`。单周期跨越步骤边界时，剩余 `dt` 会继续交给下一步。
+运行时名称是 `mod-id/wave_entry`。当前 Mod route 中写 `transition: wave_entry` 会自动解析；其他 Mod 使用时写完整名称并声明依赖。
 
-## 6. inline transition
+## 图验证和导出
 
-边可以直接写插件配置：
+`graph.validate: true` 会在启动阶段验证目标、事件、过渡能力和图结构。导出文件可用于排查不可达状态或错误边：
 
-```yaml
-transition:
-  type: running_blend
-  duration: 1.0
-  curve: smootherstep
-  sample_from: true
-  sample_to: true
-  advance_from: false
-  advance_to: false
+```bash
+sed -n '1,120p' /tmp/elf3_state_machine.mmd
+dot -Tsvg /tmp/elf3_state_machine.dot -o /tmp/elf3_state_machine.svg
 ```
 
-也可以从已有 profile 复制配置并覆盖字段：
+## 完整示例
 
-```yaml
-transition:
-  profile: dual_running_blend
-  duration: 1.0
-  curve: linear
+当前最完整的生产示例是：
+
+```text
+src/bxi_example_py_elf3/config/elf3_state_machine.yaml
+src/bxi_example_py_elf3/mods/com.bxi.basic_actions/mod.yaml
 ```
 
-只支持 `profile` 作为 profile 引用字段。合并后仍由对应插件严格验证字段。
-
-代码中使用相同结构：
-
-```python
-ctx.request_state(
-    "normal",
-    trigger="motion_finished",
-    transition={
-        "profile": "dual_running_blend",
-        "duration": 0.5,
-        "sample_from": False,
-    },
-)
-```
-
-不传 `transition` 时使用 `default_transition`。
-
-## 7. speed_profiles
-
-```yaml
-speed_profiles:
-  normal_run:
-    vx_scale: 2.0
-    vx_min: -1.0
-    vx_max: 2.0
-    vy_scale: 0.5
-    yaw_scale: 1.0
-```
-
-支持字段：
-
-- `vx_scale`、`vy_scale`、`yaw_scale`。
-- `vx_min`、`vx_max`。
-- `vy_min`、`vy_max`。
-- `yaw_min`、`yaw_max`。
-
-状态通过 `speed_profile` 选择配置，并在代码中调用 `self.get_cmd_vel(ctx)` 才会应用：
-
-```yaml
-states:
-  normal_run:
-    behavior: NormalRunState
-    speed_profile: normal_run
-```
-
-没有配置 profile 或引用不存在的 profile 时返回零速度。状态可以重写 `process_cmd_vel()` 做进一步过滤。
-
-## 8. states
-
-```yaml
-states:
-  sin_wave:
-    id: 20
-    manifest:
-      label: 正弦测试
-      index: 20
-      group: Debug
-      icon: waves
-      confirm: false
-      confirm_message: ""
-    behavior: SinWaveState
-    params:
-      joint: 22
-      amplitude: 0.4
-      frequency: 1.0
-    speed_profile: normal
-    transitions:
-      on_event: {}
-      after: []
-```
-
-- `behavior`：`RobotControlState` 子类名，必须填写。
-- `id`：可选，未填写时自动分配且检查重复。
-- `params`：作为关键字参数传给状态构造函数。
-- `speed_profile`：可选速度配置名。
-- `manifest`：只用于展示，不参与切换决策。
-- `transitions.on_event`：事件边。
-- `transitions.after`：定时边。
-
-新增状态行为不需要修改构建器注册表；把类添加到 `robot_states.py` 后，构建器会自动发现它。
-
-## 9. on_event
-
-使用默认过渡的简写：
-
-```yaml
-zero_torque_event: zero_torque
-```
-
-完整写法：
-
-```yaml
-recover_event:
-  to: recover
-  delay: 0.2
-  transition: first_frame_switch
-```
-
-只执行 action：
-
-```yaml
-toggle_pause_event:
-  action: toggle_pause
-```
-
-同时执行 action 和切换：
-
-```yaml
-start_event:
-  action: record_start
-  to: running
-  transition: soft_switch
-```
-
-- `to`：目标状态。
-- `delay`：开始过渡前的非负延迟秒数。
-- `transition`：profile 名或内联配置；不写时使用默认 profile。
-- `action`：全局 handler 或当前状态的 `on_action()`。
-
-活动过渡期间仍会处理源状态的 event，因此安全事件可以中断当前过渡。中断会调用已准备目标状态的 `on_prepare_cancel()`。
-
-## 10. after
-
-```yaml
-transitions:
-  after:
-    - seconds: 1.0
-      action: halfway
-    - seconds: 3.0
-      to: normal
-      transition: soft_switch
-```
-
-- `seconds`：进入当前状态后的非负秒数。
-- `after`：`seconds` 的等价字段。
-- 其余字段与完整 event 边一致。
-
-状态机只会对当前进入周期触发每条 `after` 一次，并会报告纯自动边构成的循环。
-
-## 11. 状态切换职责
-
-适合写在 YAML：
-
-- 遥控器 event 边。
-- 固定时间自动边。
-- 可复用过渡配置。
-- 速度缩放。
-
-适合写在状态代码：
-
-- 姿态安全判断。
-- 动作播放完成判断。
-- 模型输出或传感器条件。
-
-主动请求：
-
-```python
-ctx.request_state("zero_torque", trigger="safety")
-```
-
-## 12. 下一步
-
-- 新增状态：[自定义状态](Custom-State)。
-- 新增过渡：[自定义过渡](Custom-Transition)。
-- 输入绑定：[遥控器 YAML 配置](Remote-Config)。
+字段全集见 [YAML 字段参考](YAML-Reference)，Mod 加载规则见 [Mod 系统](Mod-System)。

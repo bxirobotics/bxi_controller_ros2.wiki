@@ -1,203 +1,131 @@
-# 手把手 8：把新模型从仿真带到真机
+# 手把手 8：把模型从仿真带到真机
 
-本页关注把已经能在仿真运行的 policy 接入状态、过渡和真机安全路径。
+Sim2Real 不只是替换 ONNX 路径。当前推荐把模型、动作数据、状态参数和版本约束全部封装进独立 Mod，再按阶段验证。
 
-## 1. 先确认模型接口
+## 1. 固定策略契约
 
-至少明确：
+上线前记录：
 
-- 输入关节顺序与单位。
-- 四元数顺序。
-- 角速度坐标系。
-- 模型期望的控制频率。
-- 输出是绝对关节位置还是 offset。
-- `kps/kds` 的来源。
-- 是否需要速度命令和历史观测。
+- 关节数量、顺序和默认姿态。
+- 四元数顺序 `xyzw/wxyz`。
+- 角速度和速度指令的坐标系。
+- observation 归一化、history 长度和控制频率。
+- action scale、kp、kd 和输出含义。
+- 模型的 start/end frame 与动作数据 fps。
 
-这些不一致时，状态机和过渡正确也无法保证动作正确。
+这些差异应由强类型 policy 类处理，不要散落到状态逻辑。
 
-## 2. 给 policy 强类型
+## 2. Mod 资源
 
-使用具体类型或联合类型，不要让 `_policy()` 返回未知类型：
-
-```python
-def _policy(self, ctx: BxiExample) -> "MotionPolicy":
-    return cast("MotionPolicy", getattr(ctx, self.policy_attr))
+```text
+mods/com.customer.sim2real/
+  mod.yaml
+  plugin.py
+  state.py
+  assets/policy.onnx
 ```
 
-## 3. 真机模型状态模板
+```python
+POLICY = ResourceKey[CustomerPolicy]("com.customer.sim2real/policy")
+
+
+def _load(context):
+    return CustomerPolicy(str(context.asset("assets/policy.onnx")))
+```
+
+在 policy 构造器中验证模型维度、关节数和必需张量，尽量在首次加载时失败。
+
+## 3. 状态模板
 
 ```python
-class HardwarePolicyState(
-    RobotControlState,
-    EntryFrameProvider,
-    RunningFrameProvider,
+class CustomerWalkState(
+    RobotControlState, EntryFrameProvider, RunningFrameProvider
 ):
-    def __init__(self, name: str, state_id: int, policy_attr: str):
+    def __init__(self, name, state_id, policy):
         super().__init__(name, state_id)
-        self.policy_attr = policy_attr
+        self._policy = policy
 
-    def _policy(self, ctx: BxiExample) -> "MotionPolicy":
-        return cast("MotionPolicy", getattr(ctx, self.policy_attr))
+    @property
+    def policy(self):
+        return self._policy.get()
 
-    def on_prepare(
-        self,
-        ctx: BxiExample,
-        from_state: StateBehavior[BxiExample],
-    ) -> None:
-        policy = self._policy(ctx)
+    def on_prepare(self, ctx, from_state):
         ctx.preheat_model(
-            policy,
+            self.policy,
             with_cmd_vel=True,
             cmd_vel=self.get_cmd_vel(ctx),
         )
 
-    def get_entry_frame(self, ctx: BxiExample) -> MotorFrame:
-        policy = self._policy(ctx)
-        qpos = getattr(policy, "target_dof_pos", None)
-        if qpos is None:
-            qpos = getattr(policy, "default_dof_pos", None)
-        if qpos is None:
-            raise ValueError(f"state '{self.name}' policy has no entry position")
-        return self._motor_frame(qpos, policy.kps, policy.kds)
+    def get_entry_frame(self, ctx):
+        return self._motor_frame(
+            self.policy.target_dof_pos,
+            self.policy.kps,
+            self.policy.kds,
+        )
 
-    def sample_running_frame(
-        self,
-        ctx: BxiExample,
-        dt: float,
-        *,
-        advance: bool,
-    ) -> MotorFrame | None:
-        policy = self._policy(ctx)
-        qpos, _ = policy.inference_step(
+    def sample_running_frame(self, ctx, dt, *, advance):
+        qpos, _ = self.policy.inference_step(
             ctx.current_q,
             ctx.current_dq,
             ctx.current_quat_wxyz,
             ctx.current_omega,
             self.get_cmd_vel(ctx),
         )
-        return self._motor_frame(qpos, policy.kps, policy.kds)
+        return self._motor_frame(qpos, self.policy.kps, self.policy.kds)
 
-    def on_update(self, ctx: BxiExample, dt: float) -> None:
+    def on_update(self, ctx, dt):
         if ctx.is_orientation_unsafe(ctx.current_quat_xyzw):
-            ctx.request_state("zero_torque", trigger="safety")
+            ctx.request_state(
+                "com.bxi.basic_actions/zero_torque", trigger="safety"
+            )
             return
         self._apply_frame(
-            ctx,
-            self.sample_running_frame(ctx, dt, advance=True),
+            ctx, self.sample_running_frame(ctx, dt, advance=True)
         )
 ```
 
-如果 policy 有 timestep 或 history，必须让 `advance=False` 路径不提交这些变化。
-
-## 4. YAML 注册
-
-```yaml
-states:
-  hardware_policy:
-    behavior: HardwarePolicyState
-    params:
-      policy_attr: hardware_policy
-    speed_profile: normal
-    transitions:
-      on_event:
-        normal_event:
-          to: normal
-          transition: soft_switch
-        zero_torque_event: zero_torque
-```
-
-入口第一次验证建议使用稳定的进入过渡：
-
-```yaml
-hardware_policy_event:
-  to: hardware_policy
-  transition: first_frame_switch
-```
-
-确认进入帧、增益和安全退出无误后，再尝试 `dual_running_blend`。
-
-## 5. 仿真验证顺序
-
-1. 只加载模型，不切状态，检查输入输出 shape。
-2. 在零速度下进入状态。
-3. 使用低增益或受控环境验证进入姿态。
-4. 验证 normal 和 zero torque 返回边。
-5. 验证姿态安全条件。
-6. 验证速度 profile 的缩放和限幅。
-7. 最后验证运行混合。
-
-## 6. 真机前检查
-
-- 急停和零力矩事件独立可用。
-- 初始姿态与模型进入帧足够接近。
-- `qpos/kp/kd` shape 与自由度数一致。
-- 电机增益没有仿真专用倍率。
-- 控制周期与 policy 训练频率关系明确。
-- 延迟和推理超时监控已开启。
-- 机器人周围留出足够空间。
-
-## 7. 过渡安全
-
-活动过渡期间状态机仍处理源状态 event，因此 zero torque 可以中断进入过程。目标状态会收到：
-
-```python
-def on_prepare_cancel(
-    self,
-    ctx: BxiExample,
-    from_state: StateBehavior[BxiExample],
-) -> None:
-    ...
-```
-
-如果准备过程申请了 GPU buffer、动作缓存或外部资源，在此释放或恢复。
-
-## 8. 逐步增加速度范围
-
-先使用保守 profile：
+## 4. 保守速度 profile
 
 ```yaml
 speed_profiles:
-  hardware_safe:
+  safe_walk:
     vx_scale: 0.2
-    vx_min: -0.2
+    vx_min: -0.1
     vx_max: 0.2
-    vy_scale: 0.2
-    yaw_scale: 0.2
+    vy_scale: 0.1
+    yaw_scale: 0.15
+
+states:
+  customer_walk:
+    speed_profile: safe_walk
+    manifest:
+      label: 客户步态
+      index: 30
+      group: Customer
+      confirm: true
+      confirm_message: 首次真机验证，请使用吊架
 ```
 
-确认真机稳定后逐步扩大，不要一开始复用高速 profile。
+速度范围随验证结果逐步放开，不要第一次真机就使用训练上限。
 
-## 9. 常见问题
+## 5. 分阶段验证
 
-进入瞬间跳变：
+1. 离线检查 ONNX 输入输出和默认动作。
+2. 加载 Mod，确认模型保持惰性且清单图通过。
+3. 仿真静止输入，验证关节顺序和四元数。
+4. 仿真小速度，检查方向和限幅。
+5. 验证进入/退出过渡和零力矩安全路由。
+6. 吊架真机、低增益、短时运行。
+7. 逐步提高增益、速度和连续运行时间。
 
-- 检查 `get_entry_frame()` 与模型第一轮正式输出是否一致。
-- 检查预热是否使用了当前真机观测。
-- 检查增益起点配置。
+## 6. 仿真与真机一致性
 
-仿真正常、真机振荡：
+- 相同 Mod 和模型资产。
+- 仅由 launch 改 `/topic_prefix` 和运行环境。
+- 不在状态里根据“仿真/真机”分叉关节顺序。
+- 记录推理耗时和 `inference_timeout_count`。
+- 对传感器符号、单位和坐标系做自动断言。
 
-- 检查单位、关节顺序、延迟和增益。
-- 检查状态估计噪声和滤波。
-- 检查推理周期抖动。
+## 7. 发布和回滚
 
-过渡中动作提前播放：
-
-- 把 `advance_to` 设为 `false`。
-- 检查状态在 `advance=False` 时是否仍推进内部状态。
-
-安全事件没有立即生效：
-
-- 检查源状态是否配置了对应 event 边。
-- 检查 `remote_events` 与 `MotionCommands` slot。
-- 检查是否使用了非零 delay。
-
-## 10. 发布前检查清单
-
-1. 仿真完成进入、运行、退出和中断验证。
-2. 真机首次使用保守速度与增益。
-3. 所有模型状态保留 zero torque 路径。
-4. 状态能力在启动图检查中通过。
-5. 运行采样严格遵守 `advance`。
-6. 准备资源有取消回滚。
+模型版本跟随 Mod `version`。高风险客户动作需要从公开树删除时，保护整个 Mod。保留上一个经过真机验证的 Mod 目录，出现问题可通过目录级替换和热重载回滚。

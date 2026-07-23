@@ -1,157 +1,79 @@
 # 手把手系列总览
 
-这个系列不是字段手册，而是一组循序渐进的代码课。所有章节围绕同一个具体例子展开：
-
-```text
-SinWaveState
-```
-
-它一开始只是一个让手臂按 `sin()` 摆动的简单状态。后面会逐步加上：
-
-- YAML 参数。
-- 键盘和手柄绑定。
-- `remote_events`。
-- `on_bind(ctx)` 中创建状态自己的订阅。
-- `get_cmd_vel(ctx)` 读取速度输入，`process_cmd_vel(ctx, cmd_vel)` 做状态私有处理。
-- 自动返回。
-- action 暂停。
-- 第一帧。
-- 自定义过渡行为。
-- 双状态运行混合过渡。
-- 自定义遥控器 driver。
-- 复杂组合键。
-- 发布保护。
-- IsaacLab 模型 sim2real。
-
-最终目标不是只会写一个 `sin()`，而是学会这套框架的完整扩展方式。
+这组课程以当前 Mod 架构为准。完成后应能独立交付一个带状态、模型、按键、过渡、热重载和发布属性的客户 Mod。
 
 ## 学习路径
 
-### 第 1 课：从零写一个自定义状态
+### 第 1 课：自定义状态 Mod
 
-页面：[手把手 1：从零写一个自定义状态](Hands-On-Custom-State)
+[开始学习](Hands-On-Custom-State)
 
-你会写代码：
+- 创建完整 Mod 目录。
+- 实现 `RobotControlState`、进入帧和运行帧。
+- 用 `StateBuildContext` 读取参数。
+- 在清单中声明依赖、状态和 route。
 
-- 直接在 `robot_states.py` 里写 `SinWaveState`。
-- 不新建状态子包，不改 `setup.py`。
-- 先不接遥控器，直接把 `initial_state` 临时改成 `sin_wave` 验证状态代码。
-- 加 `params`。
-- 按需实现 `EntryFrameProvider` 和 `RunningFrameProvider`。
-- 用 `on_bind(ctx)` 创建状态自己的订阅。
-- 加 action。
-- 加安全退出。
+### 第 2 课：模型动作 Mod
 
-### 第 2 课：从零添加模型动作状态
+[开始学习](Hands-On-Model-State)
 
-页面：[手把手 2：从零添加模型动作状态](Hands-On-Model-State)
+- 把 `.npz/.onnx` 放进 `assets/`。
+- 使用 `ResourceKey` 和惰性 `ResourceHandle`。
+- 在 `on_prepare()` 预热。
+- 处理播放结束、暂停和安全退出。
 
-你会写工程代码：
+### 第 3 课：控制器绑定
 
-- 把 `.npz` / `.onnx` 放进 `data/`。
-- 在 `BxiExample.load_models()` 中用 `model_file()` 声明模型路径并实例化 policy。
-- 直接在 `robot_states.py` 里写 `WaveMotionState`。
-- 实现模型预热、进入帧、运行采样、速度输入、播放结束和暂停 action。
-- 把 `model_keys` 写进发布保护。
+[开始学习](Hands-On-Controller-Binding)
 
-### 第 3 课：绑定按键并接入状态机
+- 从 source 到 control 再到 edge output。
+- 一个 Mod event 同时支持键盘、手柄和 CRSF。
+- 从 `/motion_commands` 追踪到完整状态名。
 
-页面：[手把手 3：从零绑定按键并接入状态机](Hands-On-Controller-Binding)
+### 第 4 课：Mod 内自定义过渡
 
-你会写配置：
+[开始学习](Hands-On-Custom-Transition)
 
-- `sources.keyboard.signals`。
-- `controls`。
-- `outputs.edge`。
-- `remote_events`。
-- `states.normal.transitions.on_event`。
-- 手柄组合键。
-- 派生 `command.*`。
+- 实现 `SingleClassTransition`。
+- 由 entrypoint 导入并参与热重载回滚。
+- 用状态能力协议做加载期验证。
 
-### 第 4 课：从零写一个自定义过渡行为
+### 第 5 课：双状态运行混合
 
-页面：[手把手 4：从零写一个自定义过渡行为](Hands-On-Custom-Transition)
+[开始学习](Hands-On-Dual-Running-Blend)
 
-你会写代码：
+- 实现 `RunningFrameProvider`。
+- 理解 `sample_from/to` 和 `advance_from/to`。
+- 在 Mod route 中使用系统共享 profile。
 
-- 理解 transition 生命周期。
-- 在顶层 `transitions/` 增加一个自动发现的插件类文件。
-- 让位置从当前姿态插值到目标进入帧。
-- 让 `kp/kd` 按曲线渐变。
-- 用 `ConfigReader` 声明并验证插件参数。
-- 在 YAML 中定义 profile。
-- 用 inline transition 覆盖单次切换。
+### 第 6 课：自定义输入驱动
 
-### 第 5 课：从零使用双状态运行混合过渡
+[开始学习](Hands-On-Custom-Input-Driver)
 
-页面：[手把手 5：从零使用双状态运行混合过渡](Hands-On-Dual-Running-Blend)
+- 实现非阻塞设备驱动和工厂。
+- 接入设备优先级、抢占和断连回退。
+- Driver 只输出 raw signal。
 
-你会写配置和少量状态代码：
+### 第 7 课：工程化组合
 
-- 使用 `running_blend` 插件 profile。
-- 让旧状态和新状态在过渡期间同时生成电机目标。
-- 配置 `curve`、`sample_from/to` 和 `advance_from/to`。
-- 理解 `RunningFrameProvider.sample_running_frame()`。
-- 保证 `advance=False` 时不推进运行状态。
+[开始学习](Hands-On-High-Ceiling)
 
-### 第 6 课：从零写一个 UDP 自定义遥控器驱动
+- 拆分动作、资源和依赖。
+- 配置热重载、发布保护和离线自检。
+- 建立可维护的命名、index 和安全策略。
 
-页面：[手把手 6：从零写一个 UDP 自定义遥控器驱动](Hands-On-Custom-Input-Driver)
+### 第 8 课：Sim2Real
 
-你会写 C++：
+[开始学习](Hands-On-Sim2Real)
 
-- 设计 raw source。
-- 新建 `src/drivers/udp_input_driver.cpp`。
-- 用 `InputDriverBase` 把 UDP 文本包更新成 raw signal。
-- 加入 factory，并配置候选设备优先级。
-- 修改 CMake。
-- 用 `nc -u` 手动发包测试。
-- 正确处理 Ctrl+C、`is_available()`、`is_ready()` 和安全切换。
+- 明确策略输入输出和关节顺序。
+- 在仿真、低增益和真机之间分阶段验证。
+- 把模型版本和运行参数封装进 Mod。
 
-### 第 7 课：把示例升级到工程上限
+## 读完后的能力
 
-页面：[手把手 7：把示例升级到工程上限](Hands-On-High-Ceiling)
-
-你会把前面的内容组合起来：
-
-- 一个状态支持多种入口。
-- 一个事件同时支持键盘、手柄、UDP driver。
-- 三档开关用 enum。
-- 高危动作需要双确认。
-- 动作状态有自定义过渡。
-- 动作状态使用双状态运行混合过渡。
-- 状态机导出图。
-- 发布保护删除内部状态。
-
-### 第 8 课：IsaacLab 模型从仿真到真机
-
-页面：[手把手 8：IsaacLab 模型从仿真到真机](Hands-On-Sim2Real)
-
-你会按真实上机顺序走完整流程：
-
-- 在 `BxiExample.load_models()` 里新增类似 `self.withoutarm` 的 IsaacLab 推理器。
-- 在 `robot_states.py` 里写一个状态调用这个推理器。
-- 在 `elf3_state_machine.yaml` 里注册新状态、事件和速度配置。
-- 在 `xbox_default.yaml` 里绑定测试按键。
-- 先用 `example_demo.launch.py` 仿真验证。
-- 再用 `example_demo_hw.launch.py` 真机低风险验证。
-- 补发布保护。
-
-## 读完后应该达到的能力
-
-你应该能独立完成：
-
-```text
-新增一个动作状态
-  -> 给它绑定任意遥控器
-  -> 配状态机转换
-  -> 配进入/退出过渡
-  -> 写自定义过渡行为
-  -> 使用双状态运行混合过渡
-  -> 接入新遥控器协议
-  -> 完成 IsaacLab 模型 sim2real 验证
-  -> 调试状态机信息
-  -> 发布时删除高危动作
-```
-
-如果你已经会写代码，只想查字段，看 [YAML 字段完整参考](YAML-Reference)。
+- 无需修改状态机核心即可新增动作。
+- 无需把模型挂到节点属性即可共享和释放资源。
+- 能解释完整名称、Mod 依赖和发布闭包。
+- 能定位输入、事件、route、过渡和状态输出中的故障层。
+- 能用 `visibility: protected` 安全地产生公开版本。

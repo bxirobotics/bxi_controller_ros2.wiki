@@ -1,86 +1,60 @@
 # bxi_rl_controller_ros2_example Wiki
 
-这个 wiki 按工程任务拆分。建议先读架构总览，再根据要做的事进入对应页面。
+本 Wiki 对应当前 `dev` 架构。自 `0f90a49c539e0efcec0d6fbc481f634890742c78` 之后，机器人状态侧已经从“中央 Python 状态文件 + 中央状态图 YAML”迁移为可发现、可依赖、可热重载的 Mod 系统。
+
+## 快速入口
+
+第一次接触项目，建议按以下顺序阅读：
+
+1. [架构总览](Architecture)
+2. [Mod 系统](Mod-System)
+3. [状态机基础配置](State-Machine-Config)
+4. [手把手系列](Hands-On-Series)
+5. [调试、验证与常见问题](Debugging)
+
+从旧版本迁移，请直接阅读 [从 0f90a49 迁移](Migration-From-0f90a49)。
 
 ## 手把手课程
 
-如果读者是第一次接触这套框架，优先按这个顺序读。每一篇都用一个具体例子从零开始写代码，然后逐步加功能。
-
-1. [手把手系列总览](Hands-On-Series)
-2. [手把手 1：从零写一个自定义状态](Hands-On-Custom-State)
-3. [手把手 2：从零添加模型动作状态](Hands-On-Model-State)
-4. [手把手 3：从零绑定按键并接入状态机](Hands-On-Controller-Binding)
-5. [手把手 4：从零写一个自定义过渡行为](Hands-On-Custom-Transition)
-6. [手把手 5：从零使用双状态运行混合过渡](Hands-On-Dual-Running-Blend)
-7. [手把手 6：从零写一个 UDP 自定义遥控器驱动](Hands-On-Custom-Input-Driver)
-8. [手把手 7：把示例升级到工程上限](Hands-On-High-Ceiling)
-9. [手把手 8：IsaacLab 模型从仿真到真机](Hands-On-Sim2Real)
+1. [从零写一个自定义状态 Mod](Hands-On-Custom-State)
+2. [把模型动作封装成 Mod](Hands-On-Model-State)
+3. [绑定按键并接入 Mod 路由](Hands-On-Controller-Binding)
+4. [写一个 Mod 内自定义过渡](Hands-On-Custom-Transition)
+5. [使用双状态运行混合](Hands-On-Dual-Running-Blend)
+6. [写一个 UDP 自定义输入驱动](Hands-On-Custom-Input-Driver)
+7. [工程化组合示例](Hands-On-High-Ceiling)
+8. [IsaacLab 模型 Sim2Real](Hands-On-Sim2Real)
 
 ## 参考手册
 
-这些页面用于查字段、查原理、查设计边界。
+- [Mod 系统](Mod-System)：目录、清单、依赖、命名空间、资源和校验规则。
+- [状态机基础配置](State-Machine-Config)：系统 YAML 与 Mod 清单如何合成。
+- [YAML 字段参考](YAML-Reference)：遥控器、系统配置和 `mod.yaml` 字段。
+- [自定义状态](Custom-State)：生命周期、工厂、参数和状态能力。
+- [自定义过渡](Custom-Transition)：插件生命周期和 Mod 内注册方式。
+- [模型、资源与 launch](Model-And-Launch)：惰性模型资源、资产目录和预热。
+- [热重载](Hot-Reload)：监控范围、原子切换和失败回滚。
+- [发布保护](Release-Protection)：按完整 Mod 删除保护动作。
+- [遥控器 YAML](Remote-Config) 与 [自定义输入驱动](Custom-Input-Driver)。
+- [框架底层运行原理](Framework-Internals) 与 [高级配置范式](Advanced-Recipes)。
 
-1. [架构总览](Architecture)
-2. [遥控器 YAML 配置](Remote-Config)
-3. [状态机 YAML 配置](State-Machine-Config)
-4. [YAML 字段完整参考](YAML-Reference)
-5. [自定义状态参考](Custom-State)
-6. [自定义过渡行为参考](Custom-Transition)
-7. [自定义遥控器驱动参考](Custom-Input-Driver)
-8. [模型、动作数据与 launch 工程参考](Model-And-Launch)
-9. [框架底层运行原理](Framework-Internals)
-10. [高级配置范式](Advanced-Recipes)
-11. [发布保护与公开版同步](Release-Protection)
-12. [热重载](Hot-Reload)
-13. [调试、验证与常见问题](Debugging)
+## 当前内置 Mod
 
-## 按任务查找
+| Mod | 内容 | 发布属性 |
+| --- | --- | --- |
+| `com.bxi.basic_actions` | 走路、零力矩、初始姿态、零位、跳舞、起身、跑步、鼓掌、挥手、躺下 | public |
+| `com.bxi.back_flip` | 后空翻 | protected |
+| `com.bxi.forward_flip` | 前空翻 | public |
+| `com.bxi.ballet` | 芭蕾舞 | protected |
 
-只想绑定一个新按键：
-
-- 看 [遥控器 YAML 配置](Remote-Config) 的 `sources -> controls -> outputs`。
-- 如果这个按键要切状态，再看 [状态机 YAML 配置](State-Machine-Config) 的 `remote_events` 和 `states.*.transitions`。
-- 不确定字段含义时，看 [YAML 字段完整参考](YAML-Reference)。
-
-想写一个新动作状态：
-
-- 从 [手把手 1：从零写一个自定义状态](Hands-On-Custom-State) 开始。
-- 如果这个动作依赖 `.npz` / `.onnx`，继续看 [手把手 2：从零添加模型动作状态](Hands-On-Model-State)。
-- 如果目标是 IsaacLab 模型上真机，直接看 [手把手 8：IsaacLab 模型从仿真到真机](Hands-On-Sim2Real)。
-- 需要更复杂的进入、退出动作时，看 [自定义过渡行为](Custom-Transition)。
-- 想让两个状态在过渡中同时运行并混合输出时，看 [手把手 5：从零使用双状态运行混合过渡](Hands-On-Dual-Running-Blend)。
-
-想接入新的遥控器或协议：
-
-- 先看 [遥控器 YAML 配置](Remote-Config)，确认是否只改 YAML 就够。
-- 多个设备需要自动优先级选择、抢占和断连回退时，看该页的 `inputs / sources` 章节。
-- 如果需要读串口、CRSF、SBUS、UDP、自定义 HID，再看 [手把手 6：从零写一个 UDP 自定义遥控器驱动](Hands-On-Custom-Input-Driver)。
-- 想理解 failsafe、edge、level、publish_on_change 的底层细节，看 [框架底层运行原理](Framework-Internals)。
-
-想把配置写到更高上限：
-
-- 看 [高级配置范式](Advanced-Recipes)。
-
-想运行时替换模型、状态代码或状态机配置：
-
-- 看 [热重载](Hot-Reload)。
-
-想发布公开版并删除高危动作：
-
-- 看 [发布保护与公开版同步](Release-Protection)。
-
-遇到按键不触发、状态不切换、failsafe 误触发、Ctrl+C 退不出：
-
-- 看 [调试、验证与常见问题](Debugging)。
+内置 Mod 安装到包的 `share/bxi_example_py_elf3/mods/`。客户 Mod 可通过系统配置里的 `mod_paths` 从额外目录发现。
 
 ## 核心原则
 
-- 不修改底层 `communication/msg/MotionCommands` 来适配业务状态。
-- 遥控器输入统一走 `sources -> controls -> outputs`。
-- 状态机只判断当前 state 和 event，不在业务代码里散落按键判断。
-- 每个具体状态是一个类，状态私有变量放在状态对象内部。
-- 状态自己的 ROS 订阅、client、timer 放在 `on_bind(ctx)`。
-- 状态需要速度输入时调用 `self.get_cmd_vel(ctx)`，并通过 YAML 的 `speed_profile` 声明能力。
-- `utils/state_machine.py` 保持通用；机器人相关逻辑放到 `utils/robot_state_base.py` 和具体状态类。
-- 新遥控器 driver 只生产 raw source，不写业务状态名。
-- 发布保护以配置驱动，公开版只发布脱敏后的目录。
+- 一个可独立安装、删除或保护的功能放在一个 Mod 目录中。
+- 状态、事件、资源和 profile 使用 `mod-id/local-name` 全局命名。
+- 系统 YAML 只保存系统级选项；状态、事件、速度和边放在 `mod.yaml`。
+- Python 插件只声明资源和状态工厂；模型资源通过 `ResourceHandle` 惰性加载。
+- 遥控器仍统一走 `sources -> controls -> outputs -> MotionCommands`。
+- Mod 的 `events` 把 `MotionCommands` 槽位映射成事件；`routes` 决定当前状态如何响应。
+- 高危功能通过 `visibility: protected` 保护整个 Mod，不再对单个类和模型文件做文本删除。

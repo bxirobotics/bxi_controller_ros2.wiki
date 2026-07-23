@@ -1,251 +1,63 @@
 # 发布保护与公开版同步
 
-发布保护的目标是：内部 `dev` 分支可以保留高危动作状态、模型和动作文件；公开 `main` 分支只接收脚本脱敏后的内容。
+当前发布保护以完整 Mod 为单位。工具不再删除 Python class、中央 YAML 片段或单个模型文件。
 
-当前采用清单文件驱动：
-
-```text
-src/bxi_example_py_elf3/config/release_protection.yaml
-```
-
-发布脚本：
-
-```text
-tools/sanitize_release.py
-```
-
-## 1. 清单示例
+## 标记保护 Mod
 
 ```yaml
-protected_states:
-  <state_name>:
-    behavior:
-      - <StateClassName>
-    model_keys: [<model_member_name>]
-    files:
-      - ../data/<model_or_motion_file>
+schema: 1
+id: com.example.dangerous_action
+version: 1.0.0
+api: 1
+entrypoint: plugin:create_mod
+visibility: protected
 ```
 
-## 2. protected_states.<state>
+运行时仍正常加载；`visibility` 由发布工具解释。当前内置保护 Mod 是 `com.bxi.back_flip` 和 `com.bxi.ballet`；`com.bxi.forward_flip` 当前是 public。
 
-`protected_states.<state>` 是受保护状态名。
-
-脚本会尝试从状态机配置的 `states` 中删除同名状态：
-
-```yaml
-states:
-  <state_name>:
-    behavior: <StateClassName>
-```
-
-如果该状态因为公开状态依赖而不能安全删除，脚本会输出 warning，并尽量保留相关引用，不直接中断。
-
-## 3. behavior
-
-可以写字符串：
-
-```yaml
-behavior: <StateClassName>
-```
-
-也可以写数组：
-
-```yaml
-behavior:
-  - <BaseStateClassName>
-  - <StateClassName>
-```
-
-影响：
-
-- 从 `robot_states.py` 删除对应 Python class。
-- 加入 self-check token 检查。
-- 只有当对应状态确实被删除时才删除 behavior。
-
-数组适合有基类或辅助类的状态。脚本会避免误删仍被公开状态引用的类。
-
-`behaviors` 和 `behavior` 等价：
-
-```yaml
-behaviors:
-  - <BaseStateClassName>
-  - <StateClassName>
-```
-
-## 4. 状态机事件
-
-不需要在 `release_protection.yaml` 里声明事件。
-
-脚本会从状态机配置的 `states.*.transitions.on_event` 自动推导和被删除状态相关的 event。例如公开状态里有一个事件进入受保护状态：
-
-```yaml
-<public_state>:
-  transitions:
-    on_event:
-      <event_name>:
-        to: <state_name>
-```
-
-删除受保护状态时，脚本会自动识别相关 event。
-
-影响状态机配置：
-
-- 从 `remote_events` 删除这些 event。
-- 删除指向受保护状态的 `transitions.on_event`。
-- 删除指向受保护状态的 `transitions.after`。
-
-影响遥控器配置：
-
-- 脚本从 `remote_events.<event>` 推导底层输出。
-- 如果这个输出只服务受保护 event，从 `xbox_default.yaml` 的 `outputs.level` / `outputs.edge` 删除对应 binding。
-- 删除 binding 后，如果相关 controls 和 sources 没有被公开功能引用，也可以继续清理。
-
-保留规则：
-
-- 如果推导出的 event 仍被非保护状态用于非保护目标或 action，脚本不强删，输出 warning。
-- 如果底层 output 同时服务公开 event，脚本不强删，输出 warning。
-- warning 不会中断脚本。
-
-## 5. model_keys
-
-```yaml
-model_keys: [<model_member_name>]
-```
-
-影响：
-
-- 从 `bxi_example_demo.py` 删除 `self.<model_key> = ...` 形式的模型初始化代码块。
-- 加入 self-check token 检查。
-
-`model_keys` 不会删除任何模型文件。要删除的 `.npz`、`.onnx` 或其他资源文件必须统一写在 `files` 字段里。
-
-例如：
-
-```text
-self.<model_member_name> = <ActualPolicyClass>(
-    model_file("<relative_model_or_motion_file>"),
-)
-```
-
-匹配逻辑是：
-
-```text
-self.<model_key> =
-```
-
-如果是多行调用，脚本按括号深度删除整个赋值块。
-
-## 6. files
-
-```yaml
-files:
-  - ../data/<model_or_motion_file>
-```
-
-影响：
-
-- 从公开树删除这些文件。
-- 相对路径按 `release_protection.yaml` 所在目录解析。
-- 如果路径以 `src`、`tools`、`.github` 开头，按仓库根目录解析。
-- 只有当对应状态确实被删除时才生效。
-
-## 7. paths
-
-一般不需要写。脚本会按清单所在 package 自动推导：
-
-```text
-config/elf3_state_machine.yaml
-<python_package>/robot_states.py
-<python_package>/bxi_example_demo.py
-```
-
-特殊 example 可以覆盖：
-
-```yaml
-paths:
-  state_machine: elf3_state_machine.yaml
-  robot_states: ../bxi_example_py_elf3/robot_states.py
-  demo_node: ../bxi_example_py_elf3/bxi_example_demo.py
-```
-
-## 8. 运行脚本
+## 生成公开树
 
 ```bash
 python3 tools/sanitize_release.py \
-  --manifest src/bxi_example_py_elf3/config/release_protection.yaml \
-  --out dist/public_release \
+  --out /tmp/public_release \
   --self-check
 ```
 
-多个 example：
+临时额外排除公开 Mod：
 
 ```bash
 python3 tools/sanitize_release.py \
-  --manifest src/bxi_example_py_elf3/config/release_protection.yaml \
-  --manifest src/another_example/config/release_protection.yaml \
-  --out dist/public_release \
-  --self-check
+  --exclude com.example.customer_feature \
+  --out /tmp/public_release
 ```
 
-## 9. GitHub Action 流程
+额外根可通过重复 `--mod-root` 指定。
 
-当前流程：
+## 工具行为
 
-```text
-dev push
-  -> 生成 dist/public_release
-  -> 推送公开树到 public/main-sync
-  -> 创建或更新 public/main-sync -> main 的 PR
-  -> 自动以 merge commit 合并 PR
-  -> main 分支自己的 workflow 独立运行
-```
+1. 从 Mod 根递归发现清单。
+2. 读取显式 `requires`。
+3. 从跨 Mod `routes.from/to/event` 推导隐式依赖。
+4. 收集 protected 和命令行排除项。
+5. 验证公开 Mod 依赖闭包不包含要删除的 Mod。
+6. 复制仓库并忽略版本库、Wiki、构建目录和缓存。
+7. 删除被保护 Mod 的完整目录和私有同步工具。
+8. `--self-check` 重新发现输出 Mod，确认集合准确。
 
-这样公开分支不会直接拿 dev 原始历史，也不会发布受保护内容。
+公开 Mod 依赖保护 Mod 时会直接失败。应调整依赖方向或把共享资源拆成 public 的无状态资源 Mod。
 
-## 10. PUBLIC_RELEASE_TOKEN
+## GitHub Action
 
-`PUBLIC_RELEASE_TOKEN` 需要作为 repository secret 添加。
+`.github/workflows/sync_public_main.yml` 在 `dev` push 或手动触发时生成并自检公开树，同步到 `public/main-sync`，创建/更新面向 `main` 的 PR 并尝试合并。
 
-推荐 fine-grained PAT 权限：
+仓库 secret `PUBLIC_RELEASE_TOKEN` 需要 Contents、Pull requests 和 Workflows 写权限。
 
-```text
-Contents: Read and write
-Pull requests: Read and write
-Workflows: Read and write
-```
-
-如果 main 是保护分支，并且 workflow 要用 `--admin` 合并 PR，token 对应账号必须有绕过保护规则的权限。
-
-## 11. 固定删除项
-
-公开树会删除：
-
-```text
-release_protection.yaml
-tools/sanitize_release.py
-.github/workflows/sync_public_main.yml
-```
-
-每个传入的 manifest 本身也会删除，例如：
-
-```text
-src/bxi_example_py_elf3/config/release_protection.yaml
-```
-
-公开树保留 main 分支自己的 workflow，例如 `auto_release.yml`。
-
-## 12. 检查公开树
+## 本地检查
 
 ```bash
-rg "<StateClassName>|<state_name>|<model_member_name>" dist/public_release
+find /tmp/public_release/src/bxi_example_py_elf3/mods -name mod.yaml -print
+test ! -d /tmp/public_release/src/bxi_example_py_elf3/mods/com.bxi.back_flip
+test ! -d /tmp/public_release/src/bxi_example_py_elf3/mods/com.bxi.ballet
 ```
 
-如果使用 `--self-check`，脚本会自动做类似扫描。
-
-注意：如果某个 token 因为公开功能仍需要保留，脚本会 warning 并从 self-check 中排除，避免误报。
-
-更多脚本细节见：
-
-```text
-tools/README.md
-```
+基础动作包必须完整保留；工具不会从一个 Mod 内裁剪个别状态。

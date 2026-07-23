@@ -1,476 +1,139 @@
 # 高级配置范式
 
-本页展示这套框架的上限写法。建议先读完基础页面：
+以下片段均基于当前 Mod 架构。
 
-- [遥控器 YAML 配置](Remote-Config)
-- [状态机 YAML 配置](State-Machine-Config)
-- [手把手添加自定义状态](Custom-State)
-
-## 1. 最小状态切换
-
-目标：键盘 `0` 切到 `sin_wave`。
-
-遥控器：
+## 最小跨 Mod 切换
 
 ```yaml
-sources:
-  keyboard:
-    type: keyboard
-    signals:
-      keyboard.sin_wave: {from: keyboard.key, key: "0"}
+requires:
+  - id: com.bxi.basic_actions
+    version: ">=1,<2"
 
-controls:
-  keyboard.sin_wave: {type: bool, inputs: [{source: keyboard.sin_wave}]}
-
-outputs:
-  edge:
-    - output: btn_10=5
-      when: [keyboard.sin_wave]
-```
-
-状态机：
-
-```yaml
-remote_events:
-  sin_wave:
-    slot: btn_10
-    value: 5
+events:
+  activate: {slot: btn_10, value: 8}
 
 states:
-  normal:
-    transitions:
-      on_event:
-        sin_wave:
-          to: sin_wave
-          transition: soft_switch
+  custom: {manifest: {label: 自定义, index: 20}}
 
-  sin_wave:
-    behavior: SinWaveState
+routes:
+  - {from: com.bxi.basic_actions/normal, event: activate, to: custom}
+  - {from: custom, event: com.bxi.basic_actions/normal, to: com.bxi.basic_actions/normal}
 ```
 
-## 2. 同一事件支持键盘和手柄
+## 同一事件支持多种设备
+
+状态侧只声明一个槽位：
 
 ```yaml
-outputs:
-  edge:
-    - output: btn_10=5
-      when:
-        any:
-          - [trigger.right, button.west]
-          - [keyboard.sin_wave]
+events:
+  activate: {slot: btn_10, value: 8}
 ```
 
-适合只用一次的组合键。
+遥控器 YAML 可让键盘、手柄和 CRSF 的不同 control 都输出 `btn_10=8`。状态 Mod 无需知道输入设备。
 
-## 3. 把复杂组合键提升为 command
+## 延迟切换
 
 ```yaml
-controls:
-  command.sin_wave:
-    type: bool
-    inputs:
-      - when:
-          any:
-            - [trigger.right, button.west]
-            - [keyboard.sin_wave]
-        value: true
-        - [switch.mode=high, button.south]
-
-outputs:
-  edge:
-    - output: btn_10=5
-      when: [command.sin_wave]
+routes:
+  - from: custom
+    event: stop
+    to: com.bxi.basic_actions/zero_torque
+    delay: 0.2
 ```
 
-适合复用、调试、统一命名。
+新 event 到来可覆盖 pending transition；安全事件应使用立即路由。
 
-## 4. 游戏手柄和键盘混合控制速度
+## 状态内部 action
 
 ```yaml
-controls:
-  move.vx:
-    type: analog
-    mix: max_abs
-    inputs:
-      - source: gamepad.left_y
-        direction: -1
-        curve: stick
-      - source: keyboard.vx
-    deadzone: 0.03
-    min: -1.0
-    max: 1.0
-    alpha: 0.03
-
-outputs:
-  analog:
-    vel_des.x: move.vx
+events:
+  toggle_pause: {slot: btn_9, value: 1}
+routes:
+  - {from: custom, event: toggle_pause, action: toggle_pause}
 ```
 
-`max_abs` 表示哪个输入更大用哪个，适合手柄和键盘共存。
+状态的 `on_action()` 返回 true 表示已处理。
 
-状态机侧还需要给会使用速度的状态声明 `speed_profile`：
-
-```yaml
-speed_profiles:
-  normal:
-    vx_scale: 1.0
-    vy_scale: 0.5
-    yaw_scale: 1.0
-
-states:
-  normal:
-    behavior: NormalState
-    speed_profile: normal
-```
-
-状态代码中通过 `self.get_cmd_vel(ctx)` 读取处理后的速度：
-
-```python
-cmd_vel = self.get_cmd_vel(ctx)
-```
-
-状态需要额外滤波或屏蔽某个方向时，重写 `process_cmd_vel(ctx, cmd_vel)`；`ctx.current_cmd_vel` 的写入由基类完成。
-
-没有 `speed_profile` 的状态会得到零速度，因此静态动作、起身动作、高危动作默认不会被摇杆速度影响。
-
-## 5. 自动驾驶和遥控器抢占
-
-假设另一个 driver 或节点写入 `auto.vx`。
-
-```yaml
-controls:
-  auto.vx:
-    type: analog
-    inputs: [{source: auto.vx}]
-
-outputs:
-  analog:
-    vel_des.x:
-      controls: [move.vx, auto.vx]
-      mix: first_active
-```
-
-含义：
-
-- `move.vx` 有输入时用遥控器。
-- 否则使用 `auto.vx`。
-
-也可以反过来让自动优先。
-
-## 6. 用 CRSF 按键组选择模式
-
-默认配置将 CH8 解为 `crsf.button_group_b` enum。它的值分别是 `back`、`start`、
-`dpad_up`、`idle`、`dpad_down`、`dpad_left`、`dpad_right`；默认左右方向键用于 yaw，
-因此这里使用上方向键作为模式入口：
-
-使用：
-
-```yaml
-outputs:
-  edge:
-    - output: btn_10=1
-      when: [crsf.button_group_b=dpad_up]
-```
-
-更安全的写法是组合确认：
-
-```yaml
-when:
-  any:
-    - [crsf.button_group_b=dpad_up, button.west]
-```
-
-## 7. level 保持和 edge 脉冲组合
-
-持续按住进入某个旧兼容按钮：
-
-```yaml
-level:
-  - output: btn_1=1
-    when: [keyboard.normal]
-```
-
-一次性切换状态：
-
-```yaml
-edge:
-  - output: btn_10=5
-    when: [keyboard.sin_wave]
-```
-
-判断原则：
-
-- 需要持续有效：`level`。
-- 只触发一次：`edge`。
-
-## 8. 带延迟的按键切换
-
-```yaml
-states:
-  normal:
-    transitions:
-      on_event:
-        recover:
-          to: recover
-          delay: 0.5
-          transition: first_frame_switch
-```
-
-收到 event 后先进入 pending，0.5 秒后开始 transition。
-
-## 9. 自动播放 3 秒后返回
-
-```yaml
-states:
-  sin_wave:
-    behavior: SinWaveState
-    transitions:
-      after:
-        - seconds: 3.0
-          to: normal
-          transition: soft_switch
-```
-
-如果状态内部也可能提前结束，可以在代码里：
-
-```python
-ctx.request_state("normal", trigger="finished", transition="soft_switch")
-```
-
-## 10. 单独覆盖某次过渡时长
-
-```yaml
-states:
-  zero_torque:
-    transitions:
-      on_event:
-        recover:
-          to: recover
-          transition:
-            profile: dual_running_blend
-            duration: 1.0
-```
-
-这样不需要为了一次特殊过渡新增全局 profile。
-
-## 11. 使用插件字段配置过渡行为
+## 单次覆盖过渡
 
 ```yaml
 transition:
-  type: entry_gain_ramp
-  duration: 0.5
-  kp_from: current
-  kd_from: target
+  profile: dual_running_blend
+  duration: 1.0
+  curve: smootherstep
+  sample_from: false
 ```
 
-插件通过 `ConfigReader` 强类型读取：
-
-```python
-kp_from = reader.literal(
-    "kp_from",
-    ("current", "zero", "target"),
-    default="current",
-)
-```
-
-适合把行为参数留在 YAML，而不是把字段写死到 `utils/state_machine.py`。
-
-## 12. 状态内部 action
-
-状态配置：
+## Mod 私有过渡
 
 ```yaml
-states:
-  dance:
-    behavior: DanceState
-    transitions:
-      on_event:
-        toggle_dance_pause:
-          action: toggle_dance_pause
+transition_profiles:
+  safe_entry:
+    type: sequence
+    steps:
+      - {type: hold, duration: 0.02}
+      - type: entry_gain_ramp
+        duration: 0.8
+        kp_from: zero
+        kd_from: target
 ```
 
-状态类：
+运行时 profile 名自动变为 `mod-id/safe_entry`。
 
-```python
-def on_action(self, ctx: BxiExample, action_name: str) -> bool:
-    if action_name != "toggle_dance_pause":
-        return False
-    self.playing = not self.playing
-    return True
-```
+## 共享资源 Mod
 
-适合暂停、切换子模式、重置内部计数器。
-
-## 13. 一个状态根据姿态自动安全退出
-
-```python
-def on_update(self, ctx: BxiExample, dt: float) -> None:
-    if ctx.is_orientation_unsafe(ctx.current_quat_xyzw):
-        ctx.request_state("zero_torque", trigger="safety")
-        return
-
-    # 正常动作
-```
-
-安全逻辑放状态内部，比只靠外部按键更可靠。
-
-## 14. 新增 MotionCommands 字段适配
-
-如果底层 `MotionCommands` 未来新增字段，比如：
-
-```text
-body_pitch_des
-```
-
-推荐只改：
-
-```text
-src/remote_controller/include/remote_controller/motion_commands_adapter.hpp
-src/remote_controller/src/motion_commands_adapter.cpp
-```
-
-增加：
-
-```cpp
-bool is_motion_command_field_supported(const std::string &field)
-{
-    return field == "body_pitch_des" || ...;
-}
-```
-
-和：
-
-```cpp
-if (field == "body_pitch_des") {
-    message.body_pitch_des = float_value;
-    return true;
-}
-```
-
-然后 YAML 直接写：
+资源提供者可使用：
 
 ```yaml
-outputs:
-  analog:
-    body_pitch_des: body.pitch
+schema: 1
+id: com.example.shared_policy
+version: 1.0.0
+api: 1
+entrypoint: plugin:create_mod
+states: {}
 ```
 
-这样字段适配集中在 adapter，不污染业务层。
+消费 Mod 通过 `requires` 依赖它，并使用相同完整 `ResourceKey`。公开资源 Mod 不应依赖 protected 功能。
 
-## 15. 多候选 driver 复用同一套 controls
+## 客户 Mod 外置部署
 
-手柄：
+系统 YAML：
 
 ```yaml
-sources:
-  gamepad:
-    type: joystick
-    priority: 50
-    signals:
-      gamepad.left_y: {from: js.axis.3}
+mod_paths:
+  - /opt/bxi/mods
 ```
 
-CRSF：
+客户包可独立复制到该目录，无需修改 ROS Python 包。id 必须避免与内置 Mod 重复。
+
+## Python 公共包导出
 
 ```yaml
-sources:
-  crsf:
-    type: crsf
-    priority: 100
-    signals:
-      crsf.left_y: {from: crsf.channel.2}
+python_exports:
+  - customer_common
 ```
 
-统一 control：
+适合多个 Mod 共享纯 Python helper。目录必须包含 `__init__.py`，导出名全局唯一。更简单的共享资源优先使用资源 Mod。
+
+## 高危动作发布保护
 
 ```yaml
-controls:
-  move.vx:
-    type: analog
-    mix: max_abs
-    inputs:
-      - source: gamepad.left_y
-        direction: -1
-      - source: crsf.left_y
-        direction: -1
+visibility: protected
 ```
 
-上层状态和 outputs 不需要知道输入来自哪个设备。
+保护整包而不是列类名、模型键和路径。公开 Mod 若引用它，sanitizer 会拒绝生成。
 
-候选设备严格独占：同一个 control 可以列出多个 source，但只有活动 driver 会更新 signal，因此 `max_abs` 不会把手柄和 CRSF 同时混合。设备仲裁应写在 `priority`，不要依赖 source mix。
+## index 规划
 
-## 16. 自定义 driver 的高上限方案
+团队仍应为不同产品预留区间，但加载器可容忍意外冲突：首次声明者保留，后续冲突状态自动向后寻找空位。把警告当成需要整理清单的信号，而不是长期依赖动态排序。
 
-设计 driver 时，把所有物理输入标准化成 raw source：
+## 工程检查清单
 
-```text
-crsf.channel.1
-crsf.channel.2
-crsf.channel.3
-crsf.channel.4
-crsf.channel.5
-crsf.link_quality
-crsf.rssi
-```
-
-YAML 再解释：
-
-```yaml
-controls:
-  link.good:
-    type: bool
-    threshold: 0.5
-    inputs: [{source: crsf.link_quality}]
-
-  command.enable_high_risk:
-    type: bool
-    inputs:
-      - when:
-          all: [link.good, switch.mode=high]
-        value: true
-        - trigger.left
-        - button.west
-```
-
-这样 driver 不需要内置任何业务策略。
-
-## 17. 保护状态发布
-
-内部状态：
-
-```yaml
-states:
-  <state_name>:
-    behavior: <StateClassName>
-```
-
-保护清单：
-
-```yaml
-protected_states:
-  <state_name>:
-    behavior:
-      - <StateClassName>
-    model_keys: [<model_member_name>]
-    files:
-      - ../data/<model_or_motion_file>
-```
-
-公开版脚本会删除状态、事件、模型 key、初始化代码和文件。
-
-## 18. 高级配置 checklist
-
-```text
-1. 物理输入只出现在 sources。
-2. 业务判断只引用 controls。
-3. 复杂组合键优先提炼成 command.*。
-4. 状态切换用 edge。
-5. 持续兼容按钮用 level。
-6. 运行时安全判断放状态代码。
-7. 常用过渡放 transition_profiles。
-8. 个别过渡差异用 inline transition。
-9. 行为参数由插件直接声明并用 ConfigReader 验证。
-10. 自定义 driver 不写业务状态名。
-11. MotionCommands 字段适配集中在 adapter。
-12. 高危状态用 release_protection.yaml 管。
-```
+1. 所有跨 Mod 引用都有 `requires`。
+2. 资源路径均在所属 `assets/`。
+3. 参数由 `StateBuildContext` 强类型消费。
+4. action 有 handler，事件至少有一条 route。
+5. `running_blend` 的 `advance` 语义正确。
+6. `on_bind/on_unbind` 和资源 `close()` 对称。
+7. 开启热重载后验证成功与失败回滚。
+8. 发布前运行 sanitizer `--self-check`。

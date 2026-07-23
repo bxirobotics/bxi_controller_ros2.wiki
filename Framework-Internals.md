@@ -1,702 +1,127 @@
 # 框架底层运行原理
 
-本页解释框架运行时到底发生了什么。理解这一页后，写自定义 driver、自定义过渡、复杂 YAML 时会更稳。
+本页按启动和每帧执行顺序描述当前实现。
 
-## 1. remote_controller 启动流程
-
-入口：
+## 1. remote_controller
 
 ```text
-src/remote_controller/src/main.cpp
+读取 YAML
+  -> 校验 sources/controls/outputs
+  -> 注册并创建候选 InputDriver
+  -> InputDeviceManager 周期探测
+  -> 选择唯一活动设备
+  -> InputMapper 计算 controls
+  -> MotionCommandsAdapter 写消息
+  -> 发布 motion_commands
 ```
 
-启动时做这些事：
+设备选择考虑 `priority`、`ready_timeout_ms`、`loss_timeout_ms`、`cooldown_ms` 以及全局扫描/稳定时间。Driver 只生产 raw signal，业务组合留在 YAML。
 
-```text
-解析 --driver（可选过滤器）和 --config
-  -> load_remote_config(config_path)
-  -> 创建 InputMapper
-  -> 创建 ROS publisher: /motion_commands
-  -> 创建 10ms timer
-  -> 创建 InputDeviceManager
-  -> 管理器按 YAML 扫描候选设备
-  -> 选择一个 driver 并在安全屏障后启动
-```
+`edge` 只在条件由 false 变 true 时触发；`level` 持续反映条件；`analog` 每帧写连续值。
 
-默认没有强制 driver，所有 YAML 候选设备参与优先级选择。键盘 launch 仍会传：
-
-```text
---keyboard
-```
-
-它是调试过滤器：只允许 `type: keyboard` 的候选设备参与选择。
-
-同理，下面命令只允许 `crsf` 候选项参与选择，不会绕开优先级/安全切换：
-
-```text
---driver crsf
-```
-
-## 2. RemoteConfig 加载和自检
-
-配置加载在：
-
-```text
-src/remote_controller/src/config.cpp
-```
-
-大致流程：
-
-```text
-YAML::LoadFile
-  -> warn_unknown_root_keys
-  -> load_input_selection
-  -> load_sources
-  -> load_curves
-  -> load_controls
-  -> load_outputs
-  -> load_system_commands
-  -> load_system_mutexes
-  -> load system_reset_motion_after
-  -> validate_config
-```
-
-自检会检查：
-
-- source 名是否重复。
-- control 名是否重复。
-- control 类型是否合法。
-- curve 引用是否存在。
-- source 引用是否存在。
-- `inputs` 规则类型、value 类型和 mix 是否匹配。
-- 条件引用、raw_range 引用和条件依赖是否成环。
-- output 字段是否被支持。
-- binding 是否引用未知 control。
-- system output 是否引用未知 system action。
-- 未使用的 source/control/curve 会输出 warning。
-
-这些诊断会在遥控器节点启动时打印。
-
-## 3. InputMapper 的内部状态
-
-核心文件：
-
-```text
-src/remote_controller/src/input_mapper.cpp
-```
-
-内部重要变量：
-
-- `signals_`：raw source 当前值。
-- `controls_`：control 当前值，包含 analog、pressed、value。
-- `signal_expiry_`：键盘 source 的自动过期时间。
-- `signal_update_time_`：raw signal 最近更新时间，用于可选字段过期保护。
-- `timed_out_sources_`：已经进入 failsafe 的 source。
-- `binding_active_`：每个 edge/level binding 上一帧是否满足。
-- `output_slots_`：level 输出的 `btn_N` 当前值。
-- `edge_pulse_slots_`：edge 输出的一帧脉冲。
-- `height_filtered_`：未显式输出 `height_des` 时的默认高度滤波。
-
-## 4. 输入进入 InputMapper
-
-joystick driver 轴：
-
-```cpp
-set_signal("js.axis." + std::to_string(event.number), normalized_value);
-```
-
-内部转成：
-
-```text
-js.axis.<number> = event.value / 32767
-```
-
-joystick driver 按钮：
-
-```cpp
-set_signal("js.button." + std::to_string(event.number), pressed ? 1.0 : 0.0);
-```
-
-内部转成：
-
-```text
-js.button.<number> = 1.0 或 0.0
-```
-
-自定义 driver：
-
-```cpp
-mapper_.set_signal("crsf.ch1", value);
-```
-
-`set_signal()` 会：
-
-```text
-写 signals_[source]
-  -> 清除该 source 的 expiry
-  -> 更新 signal_update_time_
-  -> 清除 timed_out 标记
-  -> refresh_bindings()
-```
-
-## 5. keyboard 的特殊逻辑
-
-终端键盘没有 release 事件，所以使用 `hold_ms`。
-
-按键触发后：
-
-```text
-signals_[keyboard.xxx] = 1.0 或 axis 值
-signal_expiry_[keyboard.xxx] = now + hold_ms
-```
-
-之后 `tick()` 发现过期：
-
-```text
-signals_[keyboard.xxx] = 0.0
-```
-
-因此 keyboard 是“按一次保持一小段时间”，不是物理按住/松开模型。
-
-## 6. 设备管理器和安全切换
-
-每 10 ms，节点先执行 `InputDeviceManager::tick()`。它按 `inputs.selection.scan_interval_ms` 调用候选 driver 的 `is_available()`。
-
-```text
-高优先级候选连续可用 promote_stable_ms
-  -> 停止旧 driver
-  -> 清除旧设备所有 raw signal
-  -> 禁用 edge 输出
-  -> 发布一次零运动命令
-  -> 启动新 driver
-  -> 等待 is_ready()
-  -> 启用 edge 输出并接受控制
-```
-
-当前活动设备的 `is_available()` 连续失败 `loss_timeout_ms` 后也走相同流程；失败设备会在 `cooldown_ms` 内跳过。没有可用设备时节点保持安全停止。
-
-## 7. InputMapper tick() 做什么
-
-遥控器节点每 10ms 调用：
-
-```cpp
-outputs = mapper_.tick();
-mapper_.fill_message(message);
-```
-
-`tick()` 做两类事：
-
-1. 处理 `signal_expiry_`，让键盘 source 到期归 0。
-2. 处理配置了 `timeout_ms` 的 raw signal 字段过期。
-
-字段过期逻辑：
-
-```text
-如果 source 设置 timeout_ms
-并且 now - signal_update_time_[source] >= timeout_ms
-并且该 source 还没 timed_out
-  -> signals_[source] = failsafe
-  -> 标记 timed_out
-  -> refresh_bindings()
-```
-
-## 8. timeout_ms 不是设备断连
-
-`timeout_ms` 只处理单个 raw signal 的陈旧值，不负责设备断连或候选切换。
-
-对于 UDP/TCP 等字段可独立停止更新的协议，driver 可按协议需要调用：
-
-```cpp
-mapper_.touch_runtime_sources_with_prefix("js.");
-```
-
-或：
-
-```cpp
-mapper_.touch_runtime_sources_with_prefix("crsf.");
-```
-
-这会更新对应字段的更新时间而不改变数值。Linux joystick 默认不配置 `timeout_ms`；CRSF 应用“最近 CRC 正确完整帧”实现 `is_available()`，由设备管理器做断连保护。
-
-## 9. control 计算流程
-
-每次刷新时：
-
-```text
-refresh_controls()
-  -> evaluate_control_recursive()
-  -> evaluate_control()
-```
-
-递归是为了支持派生 control：
-
-```yaml
-command.flip:
-  type: bool
-  inputs:
-    - when:
-        any:
-          - [trigger.left, button.west]
-      value: true
-```
-
-如果 `inputs[].when` 依赖成环，加载配置时会报错。
-
-analog control 计算：
-
-```text
-读取 inputs 中最高 priority 的激活规则组
-  -> source direction/scale/offset 或条件 value
-  -> source curve/deadzone/expo
-  -> type 对应的 mix
-  -> control invert
-  -> control curve/expo
-  -> control deadzone
-  -> min/max 限幅
-  -> alpha 低通
-```
-
-bool control 计算：
-
-```text
-每个 raw source 先以 threshold +/- hysteresis 转为 bool，再按 any/all/first_active 合并
-```
-
-enum control 计算：
-
-```text
-先尝试用 hysteresis 保持 previous.value
-否则按 positions 区间匹配
-没有匹配则 default
-```
-
-## 10. binding 刷新流程
-
-```text
-refresh_bindings()
-  -> refresh_controls()
-  -> output_slots_ 清零
-  -> 遍历所有 bindings
-```
-
-level：
-
-```text
-条件满足
-  -> apply_level_output()
-  -> 写 output_slots_[slot]
-条件不满足
-  -> 不写
-```
-
-因为每次刷新前 `output_slots_` 都清零，所以 level 条件不满足时自然回 0。
-
-edge：
-
-```text
-条件满足 且 上一帧不满足
-  -> apply_edge_pulse_output()
-  -> 写 edge_pulse_slots_[slot]
-```
-
-edge 的 `binding_active_` 会记录上一帧状态，因此只在上升沿触发。
-
-## 11. fill_message()
-
-`fill_message()` 把当前 mapper 状态写到 `MotionCommands`。
-
-流程：
-
-```text
-refresh_controls()
-  -> 写 analog outputs
-  -> 对 btn_1..btn_10:
-       edge_pulse_slots 优先
-       否则 output_slots
-       写入 MotionCommands.btn_N
-       清空 edge_pulse_slots
-  -> 如果没有写 height_des:
-       height_des 缓慢回到默认站立高度
-```
-
-edge 脉冲只存在一帧，因为写入后立刻清空。
-
-## 12. publish_on_change
-
-`main.cpp` 中：
-
-```text
-mapper.fill_message(message)
-if publish_on_change and message == last_published_payload:
-    return
-message.header.stamp = now
-publish(message)
-```
-
-比较发生在填 header 之前，所以 header 时间戳不会导致每帧都被认为变化。
-
-`publish_on_change: true` 的语义：
-
-- payload 没变就不发布。
-- 减少 `/motion_commands` 占用。
-- 方便其他节点临时发布命令。
-
-接收端应该保持上一条速度命令。机器人不应该因为遥控器没有重复发布相同 payload 而停下。
-
-## 13. system action 执行流程
-
-当 binding 输出 `system.start`：
-
-```text
-dispatch_outputs()
-  -> run_system_action("start")
-  -> blocking_system_mutex()
-  -> run_commands()
-  -> update_system_mutexes()
-  -> reset_motion_after_system
-```
-
-`system_mutexes` 用于避免重复启动：
-
-```yaml
-system_mutexes:
-  launch:
-    acquire: start
-    release: stop
-```
-
-## 14. BxiExample 启动流程
-
-核心文件：
-
-```text
-src/bxi_example_py_elf3/bxi_example_py_elf3/bxi_example_demo.py
-```
-
-启动时：
+## 2. BxiExample 启动
 
 ```text
 load_files()
-  -> 读取 topic_prefix
-  -> 读取 state_machine_config
-  -> 读取 state_machine_info 参数
-  -> 读取 hot_reload 参数
-
-load_models()
-  -> 用 model_file() 解析 data/ 下的模型路径
-  -> 实例化 normal / recover / dance / withoutarm 等 policy
-init_pub_sub()
-utils/robot_state_builder.py -> build_robot_states()
+  -> 读取系统状态机 YAML
+load_mod_runtime()
+  -> 发现和排序 Mod
+  -> 准备 python_exports
+  -> 加载每个 entrypoint
+  -> 注册资源和状态工厂
+  -> 合成并校验运行配置
+build_robot_states()
+  -> 分配稳定 state id
+  -> 调用工厂并校验 params
+  -> 写入 speed profile 和 manifest
 bind_robot_states()
 RobotStateMachine(...)
 RemoteEventAdapter(...)
-创建 timer
 ```
 
-`bind_robot_states()` 会对每个状态调用一次：
+## 3. Mod 动态模块
 
-```python
-state.on_bind(self)
-```
+每个清单先校验 schema、id、版本和 API。依赖拓扑排序后，入口模块以带哈希和 generation 的私有包名导入，使相对 import 可用且热重载不会复用旧模块。
 
-调用时机在状态对象创建之后、`RobotStateMachine` 构造之前。因为状态机初始化会进入初始状态，所以状态需要订阅话题、创建 client 或初始化 ROS 资源时，应该放在 `on_bind(ctx)`，不要放进 `__init__()`。
+加载失败会关闭新资源、移除动态模块、恢复过渡插件快照，并回滚 Python exports 和 `sys.path` 引用计数。
 
-## 15. BxiExample timer_callback
+## 4. 配置合成
 
-定时器周期：
+系统 YAML 先复制为 base config，`mod_paths` 不进入最终状态机配置。随后按依赖顺序合成：
+
+- `states`
+- `remote_events`
+- `speed_profiles`
+- Mod `transition_profiles`
+- `routes` 生成的 `states.*.transitions.on_event`
+
+所有本地名称在这一阶段限定为 `mod-id/local-name`。输入冲突、未使用事件、未知目标、index、profile 和 initial state 都在返回运行时前校验。
+
+## 5. 状态构建
+
+构建器不再扫描类。它遍历合成状态：
+
+1. 使用显式 `id`，或对完整名称计算 CRC32 int31。
+2. 创建 `StateBuildContext`。
+3. 调用完全匹配的 Mod factory。
+4. 拒绝未知参数。
+5. 设置 speed profile 和 manifest。
+
+## 6. ResourceManager
+
+注册时只保存 key、owner、Mod 根和 factory。`ResourceHandle.get()` 第一次调用才构造实例，并记录 `context.asset()` 使用的路径。关闭运行时会逆序调用实例的 `close()`。
+
+## 7. 每个控制周期
 
 ```text
-dt = 0.02
+复制最新传感器和 raw cmd velocity
+check_hot_reload(dt)
+RemoteEventAdapter 处理槽位变化
+state_machine.update(dt, events)
+  -> 活动过渡可中断事件
+  -> pending delay
+  -> 当前状态 event route
+  -> transition session 或 current.on_update()
+发布 ActuatorCmds
+按频率发布 state_machine_info
 ```
 
-主要流程：
+## 8. 状态切换
 
 ```text
-前置 reset 流程
-  -> 读取传感器缓存
-  -> 把 raw_cmd_vel 快照为 current_raw_cmd_vel
-  -> 清空 current_cmd_vel，等待当前状态写入处理后的速度
-  -> 取出 pending_remote_events
-  -> state_machine.update(dt, events)
-  -> 如果不在 transition:
-       state_machine.update_current_state(dt)
-  -> 如果状态产生 motor_target:
-       send_to_motor(qpos, kp, kd)
-  -> publish_state_machine_info_if_due(events)
+plan.validate_states(source, target)
+target.on_prepare(ctx, source)
+session = plan.create_session(...)
+
+每帧：session.update(ctx, dt)
+
+完成：
+source.on_exit(ctx)
+current = target
+target.on_enter(ctx)
 ```
 
-活动过渡期间不会调用 current 状态的 `on_update()`，而是更新独立的 `TransitionSession`。需要状态输出的插件通过 `EntryFrameProvider` 或 `RunningFrameProvider` 请求强类型 `MotorFrame`，节点只负责发送最终 `motor_target`。
+活动过渡被中断或 Session 抛错时调用目标 `on_prepare_cancel()`，当前状态仍是源状态。
 
-## 16. joy_callback 和 remote event
+## 9. action
 
-`BxiExample` 订阅：
+route 只有 `action` 时不切状态。状态机先查全局 handler，再调用当前状态的 `on_action(ctx, name)`；都未处理会报错。
 
-```text
-motion_commands
-```
+## 10. 图验证和状态信息
 
-收到消息：
+状态机验证未知目标、未声明事件、过渡能力、不可达状态和无出边状态。DOT/Mermaid 导出来自同一合成配置。
 
-```text
-raw_cmd_vel = [msg.vel_des.x, msg.vel_des.y, msg.yawdot_des]
-events = remote_event_adapter.extract_events(msg)
-pending_remote_events.extend(events)
-```
+状态信息话题包含当前状态、pending/active transition、本周期事件以及 states、profiles 和 remote events 快照。
 
-`joy_callback` 只保存原始速度和提取 event，不再直接应用 `speed_profiles`。速度缩放放在状态侧：
+## 11. 热重载提交
 
-```text
-当前状态调用 self.get_cmd_vel(ctx)
-  -> 读取 ctx.current_raw_cmd_vel
-  -> 查 states.<当前状态>.speed_profile
-  -> 按 speed_profiles 缩放和限幅
-  -> 调用状态的 process_cmd_vel(ctx, cmd_vel)
-  -> 写入 ctx.current_cmd_vel
-```
+重载先完整构建新运行时。成功后才解绑旧状态并关闭旧 `ModRuntime`；失败则清理新对象并恢复旧引用。当前完整状态名存在时会作为新初始状态。
 
-这样不同状态可以选择不用速度、正常使用速度，或重写 `process_cmd_vel(ctx, cmd_vel)` 做自己的滤波和限制。`ctx.current_cmd_vel` 的写入由 `get_cmd_vel(ctx)` 统一完成。
+## 12. 扩展边界
 
-`RemoteEventAdapter` 对每个 event 记录上一次 slot 值。
-
-完整 event：
-
-```yaml
-back_flip:
-  slot: btn_10
-  value: 1
-```
-
-触发：
-
-```text
-当前 btn_10 == 1
-并且 btn_10 对 back_flip 来说发生变化
-```
-
-启动 reset 阶段会 `sync_only`，只同步上一帧值，不触发事件。
-
-## 17. RobotStateMachine 更新流程
-
-核心文件：
-
-```text
-src/bxi_example_py_elf3/bxi_example_py_elf3/utils/state_machine.py
-```
-
-每周期：
-
-```text
-如果 active transition 存在:
-  _update_active_transition(dt)
-  return True
-
-处理 events
-处理 pending delay
-如果开始 active transition:
-  _update_active_transition(dt)
-  return True
-
-state_elapsed += dt
-处理 after rules
-如果开始 active transition:
-  _update_active_transition(0.0)
-  return True
-
-return False
-```
-
-`timer_callback` 看到返回 `False` 才会调用：
-
-```python
-state_machine.update_current_state(dt)
-```
-
-## 18. event 规则优先级
-
-`_handle_events()` 中：
-
-```text
-event_set = set(events)
-按 YAML 中当前状态 rules 顺序遍历
-找到第一个 rule.event 在 event_set 中的规则
-  -> action 或 transition
-  -> return
-```
-
-因此同一周期多个 event 进入时，当前状态 YAML 里规则顺序决定优先级。
-
-## 19. pending transition
-
-带 delay 的规则：
-
-```yaml
-recover:
-  to: recover
-  delay: 0.5
-```
-
-触发后进入 pending：
-
-```text
-pending.elapsed += dt
-pending.elapsed >= delay
-  -> begin transition
-```
-
-pending 期间如果又触发新的 delayed rule，当前实现会覆盖 `_pending`。
-
-## 20. active transition
-
-开始切换：
-
-```text
-plan.validate_states(current, to_state)
-to_state.on_prepare(ctx, current)
-session = plan.create_session(ctx, current, to_state)
-active = ActiveTransition(session=...)
-```
-
-更新切换：
-
-```text
-finished = session.update(ctx, dt)
-if finished:
-  finish
-```
-
-结束切换：
-
-```text
-from_state.on_exit(ctx)
-current = to_state
-state_elapsed = 0
-pending = None
-active = None
-fired_after_rules.clear()
-current.on_enter(ctx)
-```
-
-源状态直到 Session 完成前仍是 current。活动过渡期间仍处理源状态 event，因此安全边可以中断当前 Session。中断、Session 创建失败或执行失败时调用：
-
-```text
-to_state.on_prepare_cancel(ctx, from_state)
-```
-
-零时长 Session 也会执行一次 `update(ctx, 0.0)`。`sequence` 按需创建子 Session，并把跨步骤的剩余 `dt` 交给下一步。
-
-`running_blend` 的采样流程：
-
-```text
-from_frame = from_provider.sample_running_frame(...)
-to_frame = to_provider.sample_running_frame(...)
-alpha = curve(session.progress)
-motor = lerp(from_frame, to_frame, alpha)
-```
-
-采样能力是可选 Protocol，不属于所有状态的必需接口。图加载时由插件提前验证相关状态是否实现能力。
-
-## 21. action 解析
-
-规则：
-
-```yaml
-toggle_dance_pause:
-  action: toggle_dance_pause
-```
-
-执行顺序：
-
-```text
-先查 action_handlers
-再调用 current.on_action(ctx, action_name)
-都没有处理则报错
-```
-
-状态内 action 返回 `True` 表示已处理。
-
-## 22. 状态图自检
-
-初始化时：
-
-```text
-_run_graph_checks(initial_state)
-_export_graph_from_config(initial_state)
-```
-
-自检内容：
-
-- 转移目标状态是否存在。
-- profile 是否存在。
-- event 是否在 `remote_events` 声明。
-- 从 initial_state 是否可达。
-- 状态是否没有任何输出 transition。
-- after 自动转移是否成环。
-
-导出：
-
-```text
-/tmp/elf3_state_machine.dot
-/tmp/elf3_state_machine.mmd
-```
-
-## 23. 状态信息话题
-
-`BxiExample` 发布：
-
-```text
-<topic_prefix>state_machine_info
-```
-
-内容来自：
-
-```python
-state_machine.snapshot(include_graph=True)
-```
-
-包含：
-
-- `mode`: `state` / `transition` / `pending`
-- 当前状态。
-- active transition。
-- pending transition。
-- 状态图。
-- 当前事件。
-- 当前速度命令。
-
-这里的速度命令是 `ctx.current_cmd_vel`，也就是当前状态调用 `get_cmd_vel(ctx)` 后得到的处理结果。遥控器最近一次原始速度保存在 `ctx.current_raw_cmd_vel`，不会直接发布到状态信息里。
-
-## 24. 高上限扩展点
-
-想扩展遥控器表达能力：
-
-- 增加新的 `ControlConfig.type`。
-- 增加新的 condition kind。
-- 增加批量 `set_signals()`。
-- 增加更多 `MotionCommands` 字段适配。
-
-想扩展状态机：
-
-- 增加 guard 条件。
-- 增加 transition priority。
-- 增加层级状态机。
-- 增加状态组和共享转移。
-
-想扩展机器人过渡：
-
-- 在顶层 `transitions/` 增加一个带唯一 `type_name` 的插件类文件。
-- 用 `ConfigReader` 定义并严格验证插件字段。
-- 为状态定义共享或插件专属的可选 Protocol。
-
-扩展时保持分层：
-
-```text
-通用状态机能力 -> utils/state_machine.py
-过渡共享协议和插件核心 -> utils/transition_core.py
-具体过渡插件 -> transitions/<type>.py
-状态公共能力 -> utils/robot_state_base.py
-状态自动发现和实例化 -> utils/robot_state_builder.py
-热重载 -> utils/hot_reload.py
-具体动作行为 -> 状态类
-输入协议读取 -> InputDriver
-输入业务解释 -> YAML
-```
+- 新动作：Mod 状态 + 工厂 + 清单。
+- 新模型：Mod 资源工厂。
+- 新业务过渡：Mod 内 `TransitionPlugin` 子类并由 entrypoint 导入。
+- 新通用过渡：核心 `transitions/`。
+- 新设备：`InputDriverBase` 工厂。
+- 新消息适配：`MotionCommandsAdapter`。

@@ -1,218 +1,133 @@
-# 手把手 2：把模型动作封装成状态
+# 手把手 2：把模型动作封装成 Mod
 
-本课把一个有 timestep 的动作 policy 封装成强类型状态，并支持预热、进入帧、运行帧采样、暂停和自动返回。
+本课在独立 Mod 中放置 `.npz` 和 `.onnx`，通过惰性资源交给状态使用。
 
-## 1. 先给 policy 明确类型
+## 1. 目录
 
-不要让 `_policy()` 返回 `Any`。如果状态可能使用多种 policy，用联合类型：
-
-```python
-if TYPE_CHECKING:
-    from bxi_example_py_elf3.inference.beyondmimic import (
-        DanceMotionPolicyGravityIsaaclab,
-        DanceMotionPolicyGravityIsaaclabV3,
-        DanceMotionPolicyMjlab,
-    )
-
-    MotionPolicy: TypeAlias = (
-        DanceMotionPolicyMjlab
-        | DanceMotionPolicyGravityIsaaclab
-        | DanceMotionPolicyGravityIsaaclabV3
-    )
+```text
+mods/com.example.motion/
+  mod.yaml
+  plugin.py
+  state.py
+  assets/
+    motion.npz
+    motion.onnx
 ```
 
-## 2. 状态实现
+## 2. 状态
+
+复用框架的 `MotionReplayState`：
 
 ```python
-class WaveMotionState(
-    RobotControlState,
-    EntryFrameProvider,
-    RunningFrameProvider,
-):
-    def __init__(self, name: str, state_id: int, policy_attr: str):
-        super().__init__(name, state_id)
-        self.policy_attr = policy_attr
-        self.playing = True
-
-    def _policy(self, ctx: BxiExample) -> "MotionPolicy":
-        return cast("MotionPolicy", getattr(ctx, self.policy_attr))
-
-    def on_prepare(
-        self,
-        ctx: BxiExample,
-        from_state: StateBehavior[BxiExample],
-    ) -> None:
-        policy = self._policy(ctx)
-        policy.timestep = policy.start_frame
-        if hasattr(policy, "timeinit"):
-            policy.timeinit = 0.0
-        ctx.preheat_model(policy)
-
-    def on_enter(self, ctx: BxiExample) -> None:
-        self.playing = True
-        policy = self._policy(ctx)
-        policy.timestep = policy.start_frame
-        if hasattr(policy, "timeinit"):
-            policy.timeinit = 0.0
-
-    def get_entry_frame(self, ctx: BxiExample) -> MotorFrame:
-        policy = self._policy(ctx)
-        qpos = getattr(policy, "target_dof_pos", None)
-        if qpos is None:
-            qpos = getattr(policy, "default_dof_pos", None)
-        if qpos is None:
-            raise ValueError(f"state '{self.name}' policy has no entry position")
-        return self._motor_frame(qpos, policy.kps, policy.kds)
-
-    def sample_running_frame(
-        self,
-        ctx: BxiExample,
-        dt: float,
-        *,
-        advance: bool,
-    ) -> MotorFrame | None:
-        policy = self._policy(ctx)
-        if policy.timestep > policy.end_frame:
-            return None
-
-        qpos = policy.inference_step(
-            ctx.current_q,
-            ctx.current_dq,
-            ctx.current_quat_wxyz,
-            ctx.current_omega,
-        )
-
-        if self.playing and advance:
-            policy.timestep += 50.0 * dt
-        return self._motor_frame(qpos, policy.kps, policy.kds)
-
-    def on_update(self, ctx: BxiExample, dt: float) -> None:
-        policy = self._policy(ctx)
-
-        if ctx.is_orientation_unsafe(ctx.current_quat_xyzw):
-            ctx.request_state("zero_torque", trigger="safety")
-            return
-
-        if policy.timestep > policy.end_frame:
-            ctx.request_state(
-                "normal",
-                trigger=f"{self.name}_finished",
-                transition="soft_switch",
-            )
-            return
-
-        self._apply_frame(
-            ctx,
-            self.sample_running_frame(ctx, dt, advance=True),
-        )
-
-    def on_action(self, ctx: BxiExample, action_name: str) -> bool:
-        if action_name != "toggle_motion_pause":
-            return False
-        self.playing = not self.playing
-        return True
-```
-
-## 3. 为什么准备和进入都要设置 timestep
-
-- `on_prepare()` 在 Session 创建前预热模型，让进入帧可用。
-- 活动过渡可能被中断，因此准备不等于正式进入。
-- `on_enter()` 在过渡成功提交后建立正式状态运行起点。
-- 如果准备分配了临时资源，在 `on_prepare_cancel()` 中释放。
-
-## 4. 模型需要速度输入
-
-```python
-def on_prepare(self, ctx: BxiExample, from_state) -> None:
-    policy = self._policy(ctx)
-    policy.timestep = policy.start_frame
-    ctx.preheat_model(
-        policy,
-        with_cmd_vel=True,
-        cmd_vel=self.get_cmd_vel(ctx),
-    )
-```
-
-运行采样中同样调用状态自己的速度接口：
-
-```python
-cmd_vel = self.get_cmd_vel(ctx)
-qpos, _ = policy.inference_step(
-    ctx.current_q,
-    ctx.current_dq,
-    ctx.current_quat_wxyz,
-    ctx.current_omega,
-    cmd_vel,
+from bxi_example_py_elf3.inference.beyondmimic import (
+    DanceMotionPolicyGravityIsaaclab,
 )
+from bxi_example_py_elf3.utils.mod_system import ResourceHandle
+from bxi_example_py_elf3.utils.state_library import MotionReplayState
+
+
+class ExampleMotionState(
+    MotionReplayState[DanceMotionPolicyGravityIsaaclab]
+):
+    def __init__(self, name, state_id, policy):
+        super().__init__(
+            name,
+            state_id,
+            policy,
+            finish_trigger="example_motion_finished",
+            end_frame_trim=20,
+            end_transition={
+                "profile": "dual_running_blend",
+                "duration": 0.6,
+                "sample_from": True,
+            },
+        )
 ```
 
-不要直接读取原始遥控器字段，否则会绕过 `speed_profile`。
+基类负责重置 timestep、预热、进入帧、运行采样、播放结束返回基础 normal 和暂停 action。
 
-## 5. YAML
+## 3. 注册惰性资源
+
+`plugin.py`：
+
+```python
+from bxi_example_py_elf3.inference.beyondmimic import (
+    DanceMotionPolicyGravityIsaaclab,
+)
+from bxi_example_py_elf3.utils.mod_system import (
+    ModDefinition,
+    ModLoadContext,
+    ResourceKey,
+    ResourceLoadContext,
+)
+
+from .state import ExampleMotionState
+
+POLICY = ResourceKey[DanceMotionPolicyGravityIsaaclab](
+    "com.example.motion/policy"
+)
+
+
+def _load(context: ResourceLoadContext):
+    return DanceMotionPolicyGravityIsaaclab(
+        str(context.asset("assets/motion.npz")),
+        str(context.asset("assets/motion.onnx")),
+        start_frame=0,
+    )
+
+
+def create_mod(context: ModLoadContext) -> ModDefinition:
+    context.register_resource(POLICY, _load)
+    policy = context.resource(POLICY)
+    return ModDefinition(
+        state_factories={
+            "motion": lambda state: ExampleMotionState(
+                state.name, state.state_id, policy
+            )
+        }
+    )
+```
+
+加载 Mod 不会创建推理器；状态首次访问 handle 时才加载文件。
+
+## 4. 清单
 
 ```yaml
+schema: 1
+id: com.example.motion
+version: 1.0.0
+api: 1
+entrypoint: plugin:create_mod
+requires:
+  - {id: com.bxi.basic_actions, version: ">=1,<2"}
+
+events:
+  activate: {slot: btn_10, value: 8}
+  toggle_pause: {slot: btn_9, value: 1}
+
 states:
-  wave_motion:
-    behavior: WaveMotionState
-    params:
-      policy_attr: wave_motion
-    transitions:
-      on_event:
-        normal_event:
-          to: normal
-          transition: soft_switch
-        zero_torque_event: zero_torque
-        toggle_dance_pause_event:
-          action: toggle_motion_pause
+  motion:
+    manifest:
+      label: 模型动作
+      index: 20
+      group: Customer
+      icon: animation
+      confirm: true
+      confirm_message: 请确保周围安全
+
+routes:
+  - {from: com.bxi.basic_actions/normal, event: activate, to: motion, transition: soft_switch}
+  - {from: motion, event: com.bxi.basic_actions/normal, to: com.bxi.basic_actions/normal, transition: dual_running_blend}
+  - {from: motion, event: toggle_pause, action: toggle_pause}
+  - {from: motion, event: com.bxi.basic_actions/zero_torque, to: com.bxi.basic_actions/zero_torque}
 ```
 
-入口边：
+## 5. 调试顺序
 
-```yaml
-wave_motion_event:
-  to: wave_motion
-  transition: first_frame_switch
-```
+1. 先离线加载 Mod，确认资源仍是未加载状态。
+2. 仿真进入动作，确认 `on_prepare()` 预热成功。
+3. 检查第一帧、结束帧和 `end_frame_trim`。
+4. 检查安全退出与 normal 返回。
+5. 最后再进入真机低增益验证。
 
-## 6. 使用运行混合
-
-由于状态实现了两个能力，可以使用：
-
-```yaml
-wave_motion_event:
-  to: wave_motion
-  transition: dual_running_blend
-```
-
-是否推进 policy 由 profile 的 `advance_from` / `advance_to` 决定。状态必须保证 `advance=False` 时不增加 timestep。
-
-## 7. 调试
-
-进入能力错误：
-
-- 检查状态是否继承并实现 `EntryFrameProvider`。
-- 检查预热后 `target_dof_pos` 或 `default_dof_pos` 是否存在。
-
-动作重复推进：
-
-- 检查 `advance=False` 路径。
-- 确认只有 `advance=True` 时增加 timestep。
-
-动作结束不返回：
-
-- 检查 `end_frame` 与 `timestep`。
-- 检查 pause action 是否让 `playing=False`。
-
-过渡被打断后模型资源异常：
-
-- 实现 `on_prepare_cancel()`。
-- 不要在 `on_prepare()` 中假设目标一定会正式进入。
-
-## 8. 检查清单
-
-1. policy 有明确联合类型。
-2. `on_prepare()` 预热但不输出电机。
-3. 进入帧无法生成时明确抛错。
-4. 运行采样遵守 `advance`。
-5. `on_update()` 保留安全判断。
-6. 动作完成主动请求下一个状态。
+下一课：[绑定按键](Hands-On-Controller-Binding)。

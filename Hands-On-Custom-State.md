@@ -1,209 +1,156 @@
-# 手把手 1：从零添加一个自定义状态
+# 手把手 1：从零添加自定义状态 Mod
 
-本课添加一个 `SinWaveState`，让单个关节围绕标称位置做正弦运动，并接入 YAML 状态图。
+本课创建 `com.example.sin_wave`，从基础走路状态进入正弦摆动，再按正常模式键返回。
 
-## 1. 添加状态类
-
-编辑：
+## 1. 建立目录
 
 ```text
-src/bxi_example_py_elf3/bxi_example_py_elf3/robot_states.py
+src/bxi_example_py_elf3/mods/com.example.sin_wave/
+  mod.yaml
+  plugin.py
+  state.py
 ```
 
-```python
-class SinWaveState(RobotControlState, EntryFrameProvider, RunningFrameProvider):
-    def __init__(
-        self,
-        name: str,
-        state_id: int,
-        joint: int = 22,
-        amplitude: float = 0.3,
-        frequency: float = 0.5,
-        duration: float = 0.0,
-    ):
-        super().__init__(name, state_id)
-        self.joint = joint
-        self.amplitude = amplitude
-        self.frequency = frequency
-        self.duration = duration
-        self.elapsed = 0.0
-        self.playing = True
+## 2. 写状态
 
-    def on_enter(self, ctx: BxiExample) -> None:
-        self.elapsed = 0.0
-        self.playing = True
-
-    def get_entry_frame(self, ctx: BxiExample) -> MotorFrame:
-        return self._motor_frame(
-            ctx.joint_nominal_pos,
-            ctx.joint_kp,
-            ctx.joint_kd,
-        )
-
-    def sample_running_frame(
-        self,
-        ctx: BxiExample,
-        dt: float,
-        *,
-        advance: bool,
-    ) -> MotorFrame | None:
-        next_elapsed = self.elapsed
-        if self.playing and advance:
-            next_elapsed += dt
-
-        qpos = ctx.joint_nominal_pos.copy()
-        qpos[self.joint] += self.amplitude * math.sin(
-            2.0 * math.pi * self.frequency * next_elapsed
-        )
-
-        if advance:
-            self.elapsed = next_elapsed
-        return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
-
-    def on_update(self, ctx: BxiExample, dt: float) -> None:
-        if ctx.is_orientation_unsafe(ctx.current_quat_xyzw):
-            ctx.request_state("zero_torque", trigger="safety")
-            return
-
-        self._apply_frame(
-            ctx,
-            self.sample_running_frame(ctx, dt, advance=True),
-        )
-
-        if self.duration > 0.0 and self.elapsed >= self.duration:
-            ctx.request_state(
-                "normal",
-                trigger="sin_wave_finished",
-                transition="soft_switch",
-            )
-
-    def on_action(self, ctx: BxiExample, action_name: str) -> bool:
-        if action_name != "toggle_sin_pause":
-            return False
-        self.playing = not self.playing
-        return True
-```
-
-补充 import：
+`state.py`：
 
 ```python
+from __future__ import annotations
+
+import math
+from typing import TYPE_CHECKING
+
+from bxi_example_py_elf3.utils.robot_state_base import RobotControlState
 from bxi_example_py_elf3.utils.transition_core import (
     EntryFrameProvider,
     MotorFrame,
     RunningFrameProvider,
 )
+
+if TYPE_CHECKING:
+    from bxi_example_py_elf3.bxi_example_demo import BxiExample
+
+
+class SinWaveState(RobotControlState, EntryFrameProvider, RunningFrameProvider):
+    def __init__(self, name, state_id, *, amplitude, frequency):
+        super().__init__(name, state_id)
+        self.amplitude = amplitude
+        self.frequency = frequency
+        self.elapsed = 0.0
+
+    def on_enter(self, ctx: BxiExample) -> None:
+        self.elapsed = 0.0
+
+    def _frame(self, ctx: BxiExample, elapsed: float) -> MotorFrame:
+        qpos = ctx.joint_nominal_pos.copy()
+        qpos[15] += self.amplitude * math.sin(
+            2.0 * math.pi * self.frequency * elapsed
+        )
+        return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
+
+    def get_entry_frame(self, ctx: BxiExample) -> MotorFrame:
+        return self._frame(ctx, 0.0)
+
+    def sample_running_frame(self, ctx, dt, *, advance):
+        elapsed = self.elapsed + dt if advance else self.elapsed
+        frame = self._frame(ctx, elapsed)
+        if advance:
+            self.elapsed = elapsed
+        return frame
+
+    def on_update(self, ctx: BxiExample, dt: float) -> None:
+        self._apply_frame(
+            ctx, self.sample_running_frame(ctx, dt, advance=True)
+        )
 ```
 
-`RobotControlState` 只强制要求 `on_update()`。这里额外实现两个 Protocol，是为了让该状态能够参与进入增益渐变和双状态运行混合。
+## 3. 写工厂
 
-## 2. 理解 advance
+`plugin.py`：
 
-`sample_running_frame(..., advance=False)` 只观察当前输出，不推进内部时间；`advance=True` 才提交时间变化。
+```python
+from bxi_example_py_elf3.utils.mod_system import ModDefinition, ModLoadContext
 
-```text
-正常 on_update
-  -> advance=True
-  -> elapsed 推进
+from .state import SinWaveState
 
-过渡只采样
-  -> advance=False
-  -> elapsed 保持
+
+def create_mod(context: ModLoadContext) -> ModDefinition:
+    return ModDefinition(
+        state_factories={
+            "sin_wave": lambda state: SinWaveState(
+                state.name,
+                state.state_id,
+                amplitude=state.float_param("amplitude", 0.25),
+                frequency=state.float_param("frequency", 0.5),
+            )
+        }
+    )
 ```
 
-这能避免一个控制周期内因为状态正常运行和过渡采样而重复推进动作。
+## 4. 写清单
 
-## 3. 添加 YAML 状态
-
-编辑：
-
-```text
-src/bxi_example_py_elf3/config/elf3_state_machine.yaml
-```
+`mod.yaml`：
 
 ```yaml
+schema: 1
+id: com.example.sin_wave
+version: 1.0.0
+api: 1
+entrypoint: plugin:create_mod
+
+requires:
+  - id: com.bxi.basic_actions
+    version: ">=1,<2"
+
+events:
+  activate: {slot: btn_10, value: 8}
+
 states:
   sin_wave:
-    behavior: SinWaveState
-    params:
-      joint: 22
-      amplitude: 0.3
-      frequency: 0.5
-      duration: 5.0
     manifest:
-      label: 正弦测试
+      label: 正弦摆动
       index: 20
-      group: Debug
+      group: Customer
       icon: waves
-    transitions:
-      on_event:
-        normal_event:
-          to: normal
-          transition: soft_switch
-        zero_torque_event: zero_torque
-        toggle_dance_pause_event:
-          action: toggle_sin_pause
+    params:
+      amplitude: 0.25
+      frequency: 0.5
+
+routes:
+  - from: com.bxi.basic_actions/normal
+    event: activate
+    to: sin_wave
+    transition: first_frame_switch
+
+  - from: sin_wave
+    event: com.bxi.basic_actions/normal
+    to: com.bxi.basic_actions/normal
+    transition: dual_running_blend
 ```
 
-无需给状态手动维护 id，也无需修改状态注册表。
-
-## 4. 添加入口边
-
-在 `normal` 的 event 边中增加：
-
-```yaml
-sin_wave_event:
-  to: sin_wave
-  transition: first_frame_switch
-```
-
-并在 `remote_events` 中把一个 `MotionCommands` slot 映射成 `sin_wave_event`。
-
-## 5. 第一次验证
+## 5. 构建和验证
 
 ```bash
-colcon build --packages-select bxi_example_py_elf3 --symlink-install
+colcon build --packages-select bxi_example_py_elf3 \
+  --symlink-install --merge-install
 source install/setup.bash
 ```
 
-启动后检查：
+启动日志应包含：
 
-- 图检查没有 unknown behavior。
-- `sin_wave` 从初始状态可达。
-- `first_frame_switch` 没有报告缺少 `EntryFrameProvider`。
-- 进入后目标关节平滑摆动。
-- 到达 `duration` 后返回 normal。
-- 安全事件可以在进入过渡期间中断并进入零力矩状态。
-
-## 6. 调整为只支持普通切换
-
-如果状态永远不参与进入帧或运行混合，可以移除两个 Protocol 和对应方法，只保留 `on_update()`。这正是可选能力设计的目的。
-
-## 7. 添加外部参数订阅
-
-订阅应在 `on_bind()` 中创建：
-
-```python
-def on_bind(self, ctx: BxiExample) -> None:
-    self._subscription = ctx.create_subscription(
-        Float32,
-        "/sin_wave/amplitude",
-        self._amplitude_callback,
-        10,
-    )
-
-def _amplitude_callback(self, msg: Float32) -> None:
-    self.amplitude = float(msg.data)
+```text
+Mod com.example.sin_wave@1.0.0
 ```
 
-callback 只更新缓存；电机输出仍然集中在 `on_update()`。
+状态完整名是 `com.example.sin_wave/sin_wave`。此时还没有遥控器输出 `btn_10=8`，可先用测试发布或继续第 3 课完成绑定。
 
-## 8. 本课检查清单
+## 检查清单
 
-1. 类直接添加到 `robot_states.py`。
-2. `on_update()` 有明确输出或切换请求。
-3. YAML 的 `behavior` 与类名一致。
-4. 只实现实际需要的过渡能力。
-5. `advance=False` 不改变运行状态。
-6. 保留安全退出路径。
+1. 清单状态名与 factory 键完全一致。
+2. 跨 Mod 引用有完整名称和 `requires`。
+3. 参数全部通过 `StateBuildContext` 消费。
+4. `advance=False` 不推进 elapsed。
+5. index 与现有状态错开；若冲突会自动调整并告警。
 
-下一课：[手把手 3：从零绑定按键并接入状态机](Hands-On-Controller-Binding)。
+下一课：[模型动作状态](Hands-On-Model-State)。
