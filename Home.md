@@ -4,8 +4,6 @@
 
 > **第一次接触本项目？** 从 [创建第一个自定义状态 Mod](Hands-On-Custom-State) 开始。完成后，你会得到一个能够加载、校验和进入的两文件 Mod。
 
-> **命令约定：** 本 Wiki 的源码开发命令默认从仓库根目录执行，并使用 `./tools/bxi-mod`。只有完成 `colcon build` 且执行 `source install/setup.bash` 后，才可以使用裸命令 `bxi-mod`。
-
 ## 新用户阅读路径
 
 只按下面三步阅读，不需要先通读全部架构文档。
@@ -53,7 +51,7 @@
 
 ## 四条开发原则
 
-1. 简单状态从 `mod.yaml + state.py` 开始，需要资源或注册扩展时再增加 `plugin.py`。
-2. Mod ID、状态名和 routes 是稳定契约；升级实现不要求修改这些名称。
-3. 模型通过 `ResourceHandle` 惰性加载，按钮业务通过 YAML 映射，不挂到全局节点属性。
+1. `RobotControlState` 是状态系统的核心基类；`PoseState`、`ProceduralState` 和 `PolicyState` 是建立在它之上的入门封装。
+2. 简单状态从 `mod.yaml + state.py` 开始，需要资源或注册扩展时再增加 `plugin.py`。
+3. Mod ID、状态名和 routes 是稳定契约；升级实现不要求修改这些名称。
 4. 新输入 Driver 只产生 raw signal，不直接引用状态名。

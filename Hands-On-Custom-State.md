@@ -10,7 +10,13 @@
 
 - 一个可被自动发现的 `com.example.sin_wave` Mod；
 - 一个带强类型参数的 `ProceduralState`；
-- 一组能够通过 `./tools/bxi-mod validate/inspect` 的状态和 routes。
+- 一组能够随节点启动完成加载和校验的状态与 routes。
+
+## 先理解状态基类
+
+`RobotControlState` 是框架的核心状态基类。状态机要求每个状态工厂最终返回它的实例，并通过它提供的 `on_bind/on_prepare/on_enter/on_update/on_exit/on_unbind` 生命周期执行控制逻辑。
+
+本课使用的 `ProceduralState` 继承自 `RobotControlState`。它不是另一套状态系统，只是替初学者实现了时间累计、进入帧、运行帧和 `on_update()`。当这些默认行为不满足需求时，可以直接改为继承 `RobotControlState`，Mod ID、状态名和 routes 都不需要变化。
 
 ## 1. 建立目录
 
@@ -20,15 +26,10 @@
 cd ~/bxi_rl_controller_ros2_example
 ```
 
-源码仓库中的工具可直接运行，不要求提前安装 Python 包：
+手工建立 Mod 目录：
 
 ```bash
-./tools/bxi-mod new com.example.sin_wave \
-  --root src/bxi_example_py_elf3/mods \
-  --state sin_wave \
-  --template procedural \
-  --label 正弦摆动 \
-  --index 20
+mkdir -p src/bxi_example_py_elf3/mods/com.example.sin_wave
 ```
 
 ```text
@@ -115,11 +116,7 @@ routes:
 colcon build --packages-select bxi_example_py_elf3 \
   --symlink-install --merge-install
 source install/setup.bash
-./tools/bxi-mod validate src/bxi_example_py_elf3/mods/com.example.sin_wave
-./tools/bxi-mod inspect src/bxi_example_py_elf3/mods/com.example.sin_wave
 ```
-
-如果已经执行过本节下面的构建与 `source install/setup.bash`，也可以把 `./tools/bxi-mod` 简写为 `bxi-mod`。
 
 启动日志应包含：
 

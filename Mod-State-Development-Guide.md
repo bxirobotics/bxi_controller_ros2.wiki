@@ -6,6 +6,33 @@
 com.example.wave/wave
 ```
 
+> **先理解核心，再选择便捷类。** `RobotControlState` 是状态系统的主要抽象；`PoseState`、`ProceduralState`、`PolicyState` 和 `MotionReplayState` 都是它的子类，只是替常见场景实现了重复代码。
+
+## 核心类与便捷类的关系
+
+状态机构建和运行的始终是 `RobotControlState`：
+
+```text
+RobotControlState                         核心生命周期与完整控制能力
+├─ PoseState                              固定目标姿态封装
+├─ ProceduralState                        带 elapsed 的轨迹封装
+├─ PolicyState                            策略创建、预热和推理封装
+└─ MotionReplayState                      固定动作回放封装
+```
+
+核心类定义 `on_bind/on_prepare/on_enter/on_update/on_exit/on_unbind` 等生命周期，并提供速度输入、MotorFrame 和电机输出辅助方法。便捷类通过继承核心类，进一步实现 `on_update()`、进入帧或运行帧等通用逻辑，让初学者只填写动作本身。
+
+使用便捷类不会产生另一套运行时，也不会降低框架上限。当默认行为不适用时，可以改为直接继承 `RobotControlState`；只要保留构造契约和状态能力，Mod ID、状态名及 routes 都不需要变化。
+
+### 便捷类的实现原理
+
+- `PoseState` 的 `on_update()` 调用 `target_position()`，使用 `gains()` 提供的 kp/kd 构造完整 `MotorFrame`，再把 frame 写给控制上下文。它用同一计算结果实现进入帧和运行帧。
+- `ProceduralState` 在 `on_enter()` 把 `elapsed` 清零。每次真实更新先调用 `compute_frame(ctx, elapsed)`，随后推进时间；Transition 使用 `advance=False` 采样时只观察当前输出，不改变时间。
+- `PolicyState` 在 prepare/enter 阶段解析并重置策略，可调用模型预热；运行阶段由子类提供进入位置和推理位置，基类统一处理策略增益、ResourceHandle 和 MotorFrame。
+- `MotionReplayState` 面向符合 `ReplayPolicy` 接口的固定动作，统一处理 timestep、预热、暂停、结束帧和返回基础状态。
+
+这些封装的核心价值是复用正确的生命周期和 Transition 采样语义，而不是隐藏或替代 `RobotControlState`。开发者仍可覆盖继承方法，或者在需求复杂后直接实现核心类。
+
 > **第一次开发普通动作：读到第 3 节即可。** 后续章节只在需要模型、共享资源、自定义过渡、ROS 实体或新输入协议时阅读。
 
 ## 如何选择阅读终点
@@ -15,7 +42,7 @@ com.example.wave/wave
 | 固定关节目标 | 第 1 节 | `PoseState` |
 | 公式轨迹、插值或周期动作 | 第 3 节 | `ProceduralState + dataclass` |
 | 在线策略推理或动作回放 | 第 4 节 | `PolicyState / MotionReplayState` |
-| 完整控制状态生命周期 | 第 5 节 | `RobotControlState` |
+| 自行控制完整状态生命周期 | 第 5 节 | 直接实现 `RobotControlState` |
 | 共享模型、数据或硬件对象 | 第 6 节 | `Resource` |
 | 自定义状态切换算法 | 第 7 节 | `Transition` |
 | 状态拥有 ROS 通信实体 | 第 8 节 | `on_bind/on_unbind` |
@@ -25,38 +52,17 @@ com.example.wave/wave
 
 升级时，`id`、状态名、按键事件和 routes 都不需要改变；旧配置和遥控器绑定也不需要重写。只有当当前层确实不够用时，才进入下一层。
 
-```text
-PoseState
-  -> ProceduralState
-  -> PolicyState / MotionReplayState
-  -> RobotControlState
-  -> 自定义 Resource
-  -> 自定义 Transition
-  -> 自定义 ROS 订阅、service、timer
-  -> 自定义输入 Driver
-```
+需要更多能力时，在同一个核心模型上继续引入 Resource、Transition、ROS 实体和 InputDriver。
 
-## 0. 准备与验证闭环
+## 0. 手工建立 Mod
 
-本文命令默认从仓库根目录执行。源码工具不要求先构建：
+建立目录：
 
 ```bash
-cd ~/bxi_rl_controller_ros2_example
-./tools/bxi-mod --help
+mkdir -p ~/bxi_mods/com.example.wave
 ```
 
-用脚手架生成第一个 Mod：
-
-```bash
-./tools/bxi-mod new com.example.wave \
-  --root ~/bxi_mods \
-  --state wave \
-  --template pose \
-  --label 挥手示例 \
-  --index 20
-```
-
-它只生成两个文件：
+本指南将创建两个文件：
 
 ```text
 ~/bxi_mods/com.example.wave/
@@ -71,25 +77,14 @@ mod_paths:
   - /home/你的用户名/bxi_mods
 ```
 
-每改完一级先运行：
-
-```bash
-./tools/bxi-mod validate ~/bxi_mods/com.example.wave
-./tools/bxi-mod inspect ~/bxi_mods/com.example.wave
-```
-
-要启动 ROS 节点时再构建工作区：
+构建工作区并加载环境：
 
 ```bash
 colcon build --packages-select bxi_example_py_elf3
 source install/setup.bash
 ```
 
-完成 `source` 后，安装目录的 `bin/` 已加入 `PATH`，此时可以把 `./tools/bxi-mod` 简写为 `bxi-mod`。新终端没有执行 `source install/setup.bash` 时，裸命令不可用。
-
-`validate` 会真正加载 Mod 并构造状态；`inspect` 还会显示依赖顺序、完整状态名、最终 UI index 和 routes。重复 index 不会退出：先声明的状态保留原值，冲突状态会移动到下一个空闲 index，并打印告警。
-
-脚手架已经生成基础依赖、事件和安全返回 routes。打开 `mod.yaml`，补充界面信息和安全确认后，可得到下面的完整配置：
+手工创建 `~/bxi_mods/com.example.wave/mod.yaml`：
 
 ```yaml
 id: com.example.wave
@@ -317,9 +312,9 @@ class WaveState(MotionReplayState):
 
 停在本级：离线 motion + policy 的接口与 `ReplayPolicy` 一致。
 
-## 5. RobotControlState：打开完整状态生命周期
+## 5. 直接实现 RobotControlState
 
-新概念：直接控制每个生命周期和输出，框架不再替你生成 frame。只有易用基类限制了需求时才下沉。
+`RobotControlState` 从一开始就是所有状态的核心基类。本节不再使用便捷子类，而是直接实现核心生命周期、Transition capability 和电机输出。
 
 把 `state.py` 改成：
 
@@ -679,7 +674,7 @@ outputs:
 
 每次只证明当前层正确，再升一级：
 
-- `./tools/bxi-mod validate` 通过，`inspect` 中完整名称、index 和 route 正确。
+- 节点启动或热重载日志中没有 Mod 加载、参数、依赖或 route 校验错误。
 - 仿真中先验证关节顺序、范围、第一帧、退出帧和 `advance=False`。
 - dataclass 不保留无用参数；错误字段能在加载期失败。
 - 模型资源没有在 import 或状态 `__init__()` 阶段加载。

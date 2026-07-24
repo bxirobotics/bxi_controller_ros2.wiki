@@ -9,7 +9,7 @@
 | 顺序 | 教程 | 目标 |
 | --- | --- | --- |
 | 1 | [创建第一个自定义状态 Mod](Hands-On-Custom-State) | 建立、校验并加载两文件 Mod |
-| 2 | [Mod 状态开发进阶指南](Mod-State-Development-Guide) | 从 PoseState 逐步升级到高级扩展点 |
+| 2 | [Mod 状态开发进阶指南](Mod-State-Development-Guide) | 理解核心状态基类及其便捷封装和高级扩展点 |
 | 3 | [绑定按键并接入 Mod 路由](Hands-On-Controller-Binding) | 用键盘、手柄或 CRSF 触发状态 |
 
 完成这三项后，已经可以独立开发普通客户动作。

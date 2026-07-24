@@ -39,9 +39,6 @@ src/remote_controller/
   include/remote_controller/
   src/
 
-tools/
-  bxi-mod                              # Mod 脚手架、校验和检查工具
-
 src/bxi_example_py_elf3/
   config/elf3_state_machine.yaml       # 系统级配置
   mods/

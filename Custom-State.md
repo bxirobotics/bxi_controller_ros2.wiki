@@ -2,7 +2,40 @@
 
 自定义状态必须由某个 Mod 提供。最小组成只有状态类和 `mod.yaml`；共享资源或注册高级扩展时再增加 `plugin.py`。完整渐进路线见 [Mod 状态开发进阶指南](Mod-State-Development-Guide)。
 
-## 基础接口：PoseState
+## 核心状态模型：RobotControlState
+
+`RobotControlState` 是所有机器人状态的核心基类。状态构建器、状态机和 Transition 最终处理的都是 `RobotControlState`；其他状态基类只是建立在它之上的复用封装。
+
+```python
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from bxi_example_py_elf3.utils.robot_state_base import RobotControlState
+
+if TYPE_CHECKING:
+    from bxi_example_py_elf3.bxi_example_demo import BxiExample
+
+
+class HoldState(RobotControlState):
+    def on_update(self, ctx: BxiExample, dt: float) -> None:
+        ctx.set_motor_target(ctx.joint_nominal_pos, ctx.joint_kp, ctx.joint_kd)
+```
+
+构造函数若没有额外依赖，可以直接继承基类的 `(name, state_id)`。
+
+## 便捷状态基类
+
+这些类都继承 `RobotControlState`，不会改变状态机模型，也不会限制以后切换到完整 API：
+
+| 类 | 开发者主要实现 | 基类代为实现 | 适用场景 |
+| --- | --- | --- | --- |
+| `PoseState` | `target_position()` | 固定姿态的 MotorFrame、进入帧、运行帧和 `on_update()` | 保持姿态、零位、单一目标姿态 |
+| `ProceduralState` | `compute_frame(ctx, elapsed)` | 时间重置与累计、无副作用采样和 `on_update()` | 公式轨迹、插值、周期动作 |
+| `PolicyState` | 策略创建、进入位置和推理 | 惰性策略解析、重置、预热、增益和 frame 输出 | 在线策略、带 history 的模型 |
+| `MotionReplayState` | 策略资源和结束配置 | 播放游标、预热、暂停、结束返回 | 固定模型动作回放 |
+
+例如，固定姿态可以用最薄的 `PoseState`：
 
 ```yaml
 id: com.example.hold
@@ -23,27 +56,9 @@ class HoldState(PoseState):
         return ctx.pos_last.copy()
 ```
 
-这里不需要 `plugin.py`。`PoseState` 已提供进入帧、运行帧和正常更新；时间轨迹改用 `ProceduralState`，策略推理改用 `PolicyState`，固定动作回放可直接复用 `MotionReplayState`。
+`PoseState` 的 `on_update()` 内部会调用 `target_position()`，用默认 kp/kd 构造 `MotorFrame`，再调用 `ctx.set_motor_target()`。它还提供稳定的进入帧和运行帧，因此可直接配合需要 `EntryFrameProvider` 或 `RunningFrameProvider` 的 Transition。
 
-## 完整控制：RobotControlState
-
-```python
-from __future__ import annotations
-
-from typing import TYPE_CHECKING
-
-from bxi_example_py_elf3.utils.robot_state_base import RobotControlState
-
-if TYPE_CHECKING:
-    from bxi_example_py_elf3.bxi_example_demo import BxiExample
-
-
-class HoldState(RobotControlState):
-    def on_update(self, ctx: BxiExample, dt: float) -> None:
-        ctx.set_motor_target(ctx.joint_nominal_pos, ctx.joint_kp, ctx.joint_kd)
-```
-
-构造函数若没有额外依赖，可以直接继承基类的 `(name, state_id)`。
+当需要自行控制生命周期、传感器处理、输出时序或特殊 capability 时，直接继承 `RobotControlState`。从便捷类切换到核心类不要求修改 Mod 清单中的状态名和 routes。
 
 ## 显式工厂
 

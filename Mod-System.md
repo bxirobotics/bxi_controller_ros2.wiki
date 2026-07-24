@@ -53,6 +53,26 @@ requires:
     version: ">=1,<2"
 ```
 
+## 启用和禁用
+
+Mod 默认启用。要临时关闭整个 Mod，在 `mod.yaml` 顶层设置：
+
+```yaml
+id: com.example.wave
+version: 1.0.0
+enable: false
+```
+
+`enable` 只能是 YAML 布尔值 `true/false`，不能写成字符串。省略该字段等价于：
+
+```yaml
+enable: true
+```
+
+禁用后，该 Mod 的状态、事件、routes、资源、Transition 和 Python exports 都不会进入运行时。启用的 Mod 如果依赖已禁用 Mod，加载器会明确报错。禁用目录仍在热重载监控范围内，因此开发模式下把 `false` 改成 `true` 可以触发运行时重建。
+
+启动日志会分别列出已启用和已禁用的 Mod。
+
 ## 入口插件
 
 只有需要 Resource、自定义 Transition 导入或依赖注入时才需要入口插件：
@@ -175,22 +195,10 @@ requires:
 
 ## 校验规则
 
-日常使用：
-
-```bash
-cd ~/bxi_rl_controller_ros2_example
-./tools/bxi-mod new com.example.wave --state wave --template procedural
-./tools/bxi-mod validate path/to/com.example.wave
-./tools/bxi-mod inspect path/to/com.example.wave
-```
-
-CLI 的仓库实现位于 `tools/bxi-mod`，可在仓库根目录直接执行，不要求预先安装。构建时它也会安装到前缀的 `bin/`；执行 `source install/setup.bash` 后才可使用裸命令 `bxi-mod`。它不是机器人运行时 Python 包的一部分。
-
-编辑器可使用安装到 `share/bxi_example_py_elf3/schema/mod.schema.json` 的 JSON Schema。
-
 启动或热重载时会检查：
 
 - `schema/api` 缺省或显式值为 `1`、合法且唯一的 Mod id。
+- `enable` 是布尔值，且启用 Mod 不依赖已禁用 Mod。
 - entrypoint 文件和函数存在，返回 `ModDefinition`。
 - 依赖完整且版本匹配。
 - 清单状态与工厂一一对应。

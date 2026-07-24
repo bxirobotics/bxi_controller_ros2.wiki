@@ -21,6 +21,8 @@ ros2 run bxi_example_py_elf3 bxi_example_py_elf3_demo \
 
 因此新增/删除 Mod，修改清单、状态代码、插件或资产都会触发。遥控器 YAML 由 `remote_controller` 管理，不属于这个热重载器。
 
+设置了 `enable: false` 的 Mod 也保留在监控范围内。修改为 `enable: true` 后会触发完整重建并加载该 Mod；反向修改则会在重建成功后卸载其状态、资源和动态模块。如果当前状态属于刚被禁用的 Mod，状态机会回退到系统配置的 `initial_state`。
+
 ## 原子重载过程
 
 ```text
