@@ -112,6 +112,8 @@ src/bxi_example_py_elf3/config/elf3_state_machine.yaml
 
 ### 内置过渡类型
 
+Transition 是源状态与目标状态之间的切换策略，决定切换期间怎样生成电机 `qpos/kp/kd`。它的主要作用是处理两边输出不连续的问题，避免直接换帧造成突跳；`instant` 表示明确选择不做中间处理。
+
 - `instant`
 - `hold`
 - `entry_gain_ramp`

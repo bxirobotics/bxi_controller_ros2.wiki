@@ -122,6 +122,8 @@ routes:
   - {from: motion, event: com.bxi.basic_actions/zero_torque, to: com.bxi.basic_actions/zero_torque}
 ```
 
+Transition 是两个状态之间的临时控制过程：状态图已经决定要从哪里切到哪里，Transition 再决定切换期间怎样生成 `qpos/kp/kd`。模型第一帧和当前电机帧可能差异很大，因此通常需要保持、增益渐变或双状态混合，避免直接换帧造成突跳。上例进入前使用短暂保持，返回 normal 时混合动作模型与行走模型的运行帧。
+
 ## 5. 调试顺序
 
 1. 先离线加载 Mod，确认资源仍是未加载状态。

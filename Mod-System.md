@@ -43,6 +43,8 @@ routes:
     transition: dual_running_blend
 ```
 
+route 决定状态切换的方向，`transition` 决定切换期间如何生成电机帧。之所以把两者分开，是因为同一对状态可能需要不同的安全切换方式：直接替换不连续的 `qpos/kp/kd` 可能产生突跳，而保持、增益渐变或双状态混合可以分别适配不同动作。
+
 `schema/api` 缺省为 `1`。没有 `entrypoint` 时，每个状态用 `factory: module:Class`；如果目录已有 `plugin.py`，则缺省入口为 `plugin:create_mod`。简写的 `label/index/group/icon/confirm/confirm_message` 会归一化到内部 `manifest`，完整旧写法继续兼容。
 
 跨 Mod 使用基础状态和事件时，应声明依赖：

@@ -81,6 +81,8 @@ RuntimeWarning: ... keeps index N; ... was reassigned to index M
 
 ## 过渡错误
 
+Transition 负责状态切换期间的电机帧，用来避免源、目标状态的 `qpos/kp/kd` 不连续时直接产生突跳。因此这类错误要同时检查 route 选用的过渡以及两端状态提供的帧能力。
+
 - `must implement EntryFrameProvider`：目标没有进入帧。
 - `must implement RunningFrameProvider`：动态采样侧没有运行帧能力。
 - `unknown transition type`：业务过渡模块未被 Mod entrypoint 导入。

@@ -88,6 +88,8 @@ state_machine.update(dt, events)
 
 ## 8. 状态切换
 
+Transition 是状态机在源状态和目标状态之间创建的一次切换 Session。它在目标状态正式进入前暂时负责每周期的电机输出，用来处理两边 `qpos/kp/kd` 不连续时的保持、增益渐变或帧混合；`instant` Session 则立即完成。
+
 ```text
 plan.validate_states(source, target)
 target.on_prepare(ctx, source)

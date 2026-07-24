@@ -1,6 +1,8 @@
 # 手把手 4：在 Mod 内写自定义过渡
 
-本课为 `com.example.sin_wave` 增加 `pose_gain_blend`，平滑混合过渡开始帧和目标进入帧。
+Transition 负责在状态切换期间临时生成电机帧。需要它是因为源状态和目标状态的 `qpos/kp/kd` 不一定连续，直接切换可能造成突跳；内置过渡可以保持、渐增增益或混合两个运行状态。
+
+当这些内置策略无法表达业务需要的切换过程时，才需要自定义 Transition。本课为 `com.example.sin_wave` 增加 `pose_gain_blend`，平滑混合过渡开始帧和目标进入帧。
 
 ## 1. 新建模块
 

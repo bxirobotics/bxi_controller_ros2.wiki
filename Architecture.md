@@ -17,6 +17,8 @@
   -> ActuatorCmds
 ```
 
+当 route 要求切换状态时，`RobotStateMachine` 会在源状态和目标状态之间执行 Transition。它负责切换期间的电机帧，避免两边 `qpos/kp/kd` 不连续时直接换帧产生突跳；完成后目标 `RobotControlState` 才接管正常更新。
+
 配置和代码的加载流：
 
 ```text

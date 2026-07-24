@@ -108,6 +108,8 @@ routes:
     transition: dual_running_blend
 ```
 
+这里的 Transition 描述的是：从状态机收到切换请求到目标状态正式进入之间，每个控制周期应该怎样生成电机帧。之所以不能一律直接切换，是因为两个状态的 `qpos/kp/kd` 可能不连续，直接换成目标输出可能让机器人突然动作。`first_frame_switch` 先用目标进入帧逐步建立控制力，`dual_running_blend` 则混合两边的运行帧；`ProceduralState` 已经提供了这两种过渡需要的帧能力。
+
 `schema/api` 省略时默认为 `1`。类上的 `Params` 让约定 factory 自动构造 dataclass，所以不需要 `plugin.py`。
 
 ## 4. 构建和验证

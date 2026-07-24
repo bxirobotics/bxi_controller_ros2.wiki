@@ -79,6 +79,8 @@ routes:
   - {from: customer_gesture, event: com.bxi.basic_actions/zero_torque, to: com.bxi.basic_actions/zero_torque}
 ```
 
+这里把 route 和 Transition 分开规划：route 决定事件触发后的目标状态，Transition 负责切换期间的电机帧。模型之间的 `qpos/kp/kd` 可能不连续，所以进入时逐步建立目标控制力，返回行走时混合两边的运行输出，避免直接换帧产生突跳。
+
 ## 插件边界
 
 - 资源 factory 只解析 Mod 内资产。

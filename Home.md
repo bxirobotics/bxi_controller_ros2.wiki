@@ -13,6 +13,7 @@
 | 1 | [创建第一个自定义状态 Mod](Hands-On-Custom-State) | 用 `mod.yaml + state.py` 新增一个动作 |
 | 2 | [Mod 状态开发进阶指南](Mod-State-Development-Guide) | 判断应该使用 Pose、轨迹、模型还是完整状态 API |
 | 3 | [绑定按键并接入路由](Hands-On-Controller-Binding) | 从键盘、手柄或 CRSF 触发自己的状态 |
+| 4 | [深度感知行走 Mod 开发实录](Hands-On-Depth-Policy-State) | 看我们是如何开发一个新状态的 |
 
 如果加载或切换失败，直接进入 [调试、验证与常见问题](Debugging)。
 

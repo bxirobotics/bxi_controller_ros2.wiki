@@ -489,7 +489,9 @@ states:
 
 ## 7. 自定义 Transition：让“怎么切换”也可插拔
 
-新概念：状态只描述行为，Transition 描述两个状态之间如何连续切换。新增 `pose_gain_blend.py`：
+新概念：状态描述自己运行时的行为，Transition 描述从状态机收到切换请求到目标状态正式进入之间如何生成电机帧。需要单独设计这段过程，是因为两边的 `qpos/kp/kd` 可能不连续，直接切换可能让机器人突然动作；内置实现可以保持、渐增增益或混合两边的运行帧。
+
+只有内置策略不能表达业务需要时才自定义 Transition。下面新增 `pose_gain_blend.py`：
 
 ```python
 from collections.abc import Mapping

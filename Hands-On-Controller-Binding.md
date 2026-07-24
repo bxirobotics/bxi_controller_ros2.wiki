@@ -15,6 +15,8 @@ routes:
     transition: first_frame_switch
 ```
 
+route 决定“收到事件后切到哪里”，Transition 决定“切换期间怎样输出电机帧”。这里不直接把 normal 的输出替换成正弦状态输出，是为了避免两边的关节目标和控制增益在一帧内跳变；`first_frame_switch` 会使用目标状态的进入帧逐步建立控制力。
+
 ## 2. 键盘 source
 
 在 `xbox_default.yaml` 的 keyboard `signals` 增加：

@@ -165,6 +165,25 @@ states:
 
 ## MotorFrame 和过渡能力
 
+从一个模型直接切到另一个模型时，`qpos`、`kp` 或 `kd` 可能在一帧内跳变，导致机器人猛地动一下。内置 Transition 有两种常用解法：
+
+- `first_frame_switch` 先取得目标状态的第一帧，再逐步增加控制增益；因此目标状态需要 `EntryFrameProvider.get_entry_frame()`。
+- `dual_running_blend` 分别采样两个运行中的状态，再混合两边的完整 `MotorFrame`；因此被配置为动态采样的两端需要 `RunningFrameProvider.sample_running_frame()`，目标状态还需要 entry frame 作为初始值和回退值。
+
+状态切换期间由 Transition 暂时接管电机输出，所以它不能直接调用会发布命令、推进模型的 `on_update()`。`get_entry_frame()` 和 `sample_running_frame()` 正是为 Transition 提供可独立取得的帧数据，它们分别来自 `EntryFrameProvider` 与 `RunningFrameProvider` 协议，不是任意命名的辅助函数。
+
+`RobotControlState` 仍是状态的主要抽象，它本身只要求正常运行所需的生命周期。Provider 是按 Transition 需要添加的可选能力；其他过渡方式也可以通过类似方式规定它需要的额外接口。当前内置过渡的对应关系如下：
+
+| Transition 配置 | 状态必须提供 |
+| --- | --- |
+| `instant`、`hold` | 无额外 Provider |
+| `entry_gain_ramp` 的目标状态 | `EntryFrameProvider` |
+| `running_blend` 的目标状态 | `EntryFrameProvider` |
+| `running_blend` 且 `sample_from: true` | 来源状态的 `RunningFrameProvider` |
+| `running_blend` 且 `sample_to: true` | 目标状态的 `RunningFrameProvider` |
+
+完整的因果链、命名解释和三种简写方式见 [深度感知行走 Mod 开发实录：第 9 步](Hands-On-Depth-Policy-State#第-9-步实现状态的控制生命周期)。
+
 需要进入帧的状态实现 `EntryFrameProvider`：
 
 ```python

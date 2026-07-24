@@ -113,7 +113,7 @@ routes:
   - from: com.bxi.basic_actions/normal
     event: activate
     to: normal_depth
-    transition: soft_switch
+    transition: first_frame_switch
 
   - from: normal_depth
     event: com.bxi.basic_actions/normal
@@ -318,9 +318,97 @@ params:
 
 ## 第 9 步：实现状态的控制生命周期
 
-进入动态策略状态需要三个不同阶段。
+先不要把 `get_entry_frame()` 和 `sample_running_frame()` 当成两个必须背下来的回调。它们不是随意起的名字，而是为了解决两类具体的模型过渡问题。先从机器人为什么需要 Transition 开始。
 
-### 9.1 `on_prepare()`：重置模型和缓存
+### 9.1 从“切换时不能猛地动一下”推导 Provider
+
+普通行走模型正在输出一组关节目标和增益；切入深度行走或其他模型时，新模型给出的 `qpos`、`kp` 和 `kd` 可能与上一个控制周期差异很大。如果直接替换电机命令，目标关节角或控制力度会在一帧内跳变，机器人就可能猛地动一下。
+
+框架内置了两种适合此类模型切换的思路。
+
+#### 思路一：先取得目标状态的第一帧，再逐步建立控制力
+
+`first_frame_switch` 先短暂保持切换前的电机输出，然后把目标状态的第一帧关节角作为固定目标。在当前预设中，`kp` 从 0 逐步增加到目标状态的 `kp`，`kd` 使用目标状态的值。随着位置控制逐步加强，机器人被平稳地带向目标状态的进入姿态。
+
+这种过渡首先必须知道“目标状态的第一帧是什么”。因此，`first_frame_switch` 内部的 `entry_gain_ramp` 要求目标状态实现 `EntryFrameProvider`，而该协议规定的取帧方法就是 `get_entry_frame(ctx)`。
+
+```text
+first_frame_switch
+  → 需要目标状态的进入帧
+  → 目标状态实现 EntryFrameProvider
+  → 通过 get_entry_frame() 返回该 MotorFrame
+```
+
+#### 思路二：两个模型同时产生电机帧，再将两端混合
+
+`dual_running_blend` 不只是把机器人拉向一个固定姿态。它在过渡期间分别取得来源状态和目标状态的运行帧，再按过渡进度混合两边的 `qpos`、`kp` 和 `kd`。这更适合普通行走与深度行走这类“两边都在持续运行”的模型。
+
+要完成混合，Transition 必须能在不直接发布电机命令的前提下，单独取到两边的 `MotorFrame`。因此，当 `sample_from: true` 和 `sample_to: true` 时，来源状态和目标状态都要实现 `RunningFrameProvider`，并通过 `sample_running_frame(ctx, dt, advance=...)` 提供运行帧。`running_blend` 还会取得目标状态的 entry frame 作为初始帧和回退帧，所以目标状态也要实现 `EntryFrameProvider`。
+
+```text
+dual_running_blend
+  → 需要两端模型的运行帧
+  → 两端按采样配置实现 RunningFrameProvider
+  → 通过 sample_running_frame() 分别返回 MotorFrame
+  → Transition 负责混合并发布，状态不在采样方法中发布
+```
+
+#### 为什么不直接调用两个状态的 `on_update()`
+
+状态正常运行时，状态机调用当前状态的 `on_update()`，由它计算并下发电机目标。Transition 激活后，切换过程暂时接管电机输出；此时不能直接调用两个状态的 `on_update()`：
+
+- `on_update()` 会立即下发电机命令，Transition 无法先取得两端结果再混合。
+- 模型的 history、timestep 或 action 可能被意外推进多次。
+- Transition 不知道某个状态的目标位置应该从哪个模型字段读取。
+
+因此，Provider 是在原有 `RobotControlState` 生命周期之上增加的“可选过渡能力”。`RobotControlState` 仍然是主要抽象；不同 Transition 只按它需要的数据，要求状态额外实现相应接口，而不是强迫所有状态实现一套万能接口。
+
+两种帧能力的完整对应关系如下：
+
+| Transition 需要什么 | 状态声明的能力 | 能力规定的方法 |
+| --- | --- | --- |
+| 目标状态刚进入时的稳定 `qpos/kp/kd` | `EntryFrameProvider` | `get_entry_frame(ctx)` |
+| 状态处于运行阶段时的一帧输出 | `RunningFrameProvider` | `sample_running_frame(ctx, dt, advance=...)` |
+
+所以类声明中的两个 Provider 与下面两个方法是一一对应的：
+
+```python
+class NormalDepthState(
+    RobotControlState,
+    EntryFrameProvider,
+    RunningFrameProvider,
+):
+    ...
+```
+
+具体到内置 Transition：
+
+- `instant` 和 `hold` 不向状态索取这两种能力。
+- `entry_gain_ramp` 要求目标状态实现 `EntryFrameProvider`，因为它需要固定目标姿态，并把 kp/kd 从起始值渐变到目标值。
+- `running_blend` 总是要求目标状态实现 `EntryFrameProvider`，把 entry frame 作为目标侧基准和回退帧。
+- `running_blend` 在 `sample_from: true` 时要求来源状态实现 `RunningFrameProvider`。
+- `running_blend` 在 `sample_to: true` 时要求目标状态实现 `RunningFrameProvider`。
+
+本实例的 `normal → normal_depth` 和 `zero_torque → normal_depth` 都使用 `first_frame_switch`，因此深度状态作为目标侧必须实现 `EntryFrameProvider`。`normal_depth → normal` 使用 `dual_running_blend`：深度状态作为来源侧提供 running frame，普通行走作为目标侧提供 entry frame 和 running frame。这样，类声明中的两个 Provider 都由实际路由需求推导出来，而不是为了将来预留的样板代码。
+
+### 9.2 为什么方法叫这两个名字
+
+`get_entry_frame()` 可以逐词理解：
+
+- `get`：Transition 主动读取结果，函数本身不发布电机命令。
+- `entry`：返回的是状态进入边界上的稳定目标，不是模型不断变化的普通运行帧。
+- `frame`：必须同时返回 `qpos`、`kp` 和 `kd` 组成的 `MotorFrame`，不只是关节位置。
+
+`sample_running_frame()` 的命名强调另一组语义：
+
+- `sample`：Transition 对状态进行采样，取得结果后还要与另一侧混合；状态不能在这里直接调用 `ctx.set_motor_target()`。
+- `running`：采样的是状态正常运行阶段的输出，而不是固定的进入目标。
+- `frame`：同样返回完整 `MotorFrame`。
+- `advance`：明确告诉状态这次采样是否允许推进模型内部状态。
+
+这也是它没有叫 `update()` 或 `get_frame()` 的原因。`update()` 暗示推进并下发输出，`get_frame()` 又无法区分稳定进入目标和动态运行输出。
+
+### 9.3 `on_prepare()`：先重置模型和缓存
 
 ```python
 def on_prepare(self, ctx, from_state):
@@ -333,7 +421,7 @@ def on_prepare(self, ctx, from_state):
 
 模型在这里首次通过 handle 解析。插件加载本身不会创建 ONNX Session。
 
-### 9.2 `get_entry_frame()`：给 Transition 一个明确目标
+### 9.4 `get_entry_frame()`：实现进入帧能力
 
 ```python
 def get_entry_frame(self, ctx):
@@ -344,9 +432,11 @@ def get_entry_frame(self, ctx):
     )
 ```
 
-实现 `EntryFrameProvider` 后，进入状态的 Transition 可以读取目标姿态和增益。
+这里使用 `policy.target_dof_pos`，是因为 `on_prepare()` 已经先重置了策略，它代表深度模型可稳定进入的初始关节目标。kp/kd 也来自同一个策略，三者一起组成 Transition 所需的 `MotorFrame`。
 
-### 9.3 `sample_running_frame()`：推理并返回 MotorFrame
+方法只返回数据，不调用 `_apply_frame()` 或 `ctx.set_motor_target()`。真正如何插值和何时发布由 Transition 决定。
+
+### 9.5 `sample_running_frame()`：实现运行帧能力
 
 ```python
 qpos = self.policy.inference_step(
@@ -361,7 +451,7 @@ qpos = self.policy.inference_step(
 return self._motor_frame(qpos, self.policy.kps, self.policy.kds)
 ```
 
-实现 `RunningFrameProvider` 后，退出时的 `dual_running_blend` 可以继续采样该动态状态。状态不直接读取摇杆，而是通过 `get_cmd_vel()` 使用清单指定的速度 profile。
+当 `dual_running_blend` 同时处理普通行走模型和深度行走模型时，它先分别取得两边的 `MotorFrame`，再按照过渡进度混合 qpos、kp 和 kd。状态不直接读取摇杆，而是通过 `get_cmd_vel()` 使用清单指定的速度 profile。
 
 Transition 以 `advance=False` 采样时不能推进模型 history。为此状态保存最近一次正常推理得到的 `MotorFrame`；只读采样返回缓存，没有缓存时返回 entry frame。只有 `advance=True` 才真正调用策略：
 
@@ -369,6 +459,61 @@ Transition 以 `advance=False` 采样时不能推进模型 history。为此状�
 if not advance:
     return self._last_running_frame or self.get_entry_frame(ctx)
 ```
+
+普通运行仍由 `on_update()` 驱动。它用 `advance=True` 取得一帧，再由状态发布：
+
+```python
+frame = self.sample_running_frame(ctx, dt, advance=True)
+if frame is not None:
+    self._apply_frame(ctx, frame)
+```
+
+因此职责分得很清楚：`sample_running_frame()` 只计算，`on_update()` 在正常运行阶段发布，Transition 在切换阶段采样并发布混合结果。
+
+### 9.6 如果不需要这些 Transition，可以怎样简写
+
+Provider 是按需能力，不是每个状态都必须继承。选择取决于清单中真正使用的 Transition：
+
+| 目标 | 最小继承与方法 |
+| --- | --- |
+| 只用 `instant` 或 `hold` 进入和退出 | 只继承 `RobotControlState`，实现 `on_update()` |
+| 作为 `entry_gain_ramp` 的目标 | 增加 `EntryFrameProvider` 和 `get_entry_frame()` |
+| 作为 `running_blend` 的来源，且 `sample_from: true` | 增加 `RunningFrameProvider` 和 `sample_running_frame()` |
+| 作为 `running_blend` 的目标 | 至少需要 `EntryFrameProvider`；`sample_to: true` 时再增加 `RunningFrameProvider` |
+| 希望任一方向都能在两个动态模型之间混合 | 同时实现两个 Provider，也就是当前完整版本 |
+
+完全不适配动态模型混合时，状态可以缩成：
+
+```python
+class SimpleDepthState(RobotControlState):
+    def on_update(self, ctx, dt):
+        qpos = self._infer(ctx)
+        ctx.set_motor_target(qpos, self.policy.kps, self.policy.kds)
+```
+
+对应路由只使用不要求能力的 Transition：
+
+```yaml
+- from: com.bxi.basic_actions/normal
+  event: activate
+  to: normal_depth
+  transition: soft_switch        # hold，不读取 Provider
+
+- from: normal_depth
+  event: com.bxi.basic_actions/normal
+  to: com.bxi.basic_actions/normal
+  transition: instant
+```
+
+如果仍想使用 `running_blend`，但不希望来源侧模型在切换期间被采样，可以设置 `sample_from: false`。此时深度状态作为来源侧不需要 `RunningFrameProvider`，Transition 会使用切换开始时保存的最后电机帧：
+
+```yaml
+transition:
+  profile: dual_running_blend
+  sample_from: false
+```
+
+这种简写代码更少，但切换期间来源模型不再随机器人观测更新。对两个在线行走模型之间的切换，完整 Provider 版本的语义更明确，也为以后启用 `advance_from/advance_to` 留出了空间。
 
 ## 第 10 步：处理控制周期和相机周期不同步
 
