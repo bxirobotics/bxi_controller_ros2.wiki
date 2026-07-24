@@ -19,6 +19,7 @@
 | 教程 | 何时需要 |
 | --- | --- |
 | [把模型动作封装成 Mod](Hands-On-Model-State) | 接入 ONNX、NPZ、动作回放和模型预热 |
+| [深度感知行走 Mod 开发实录](Hands-On-Depth-Policy-State) | 从外部 ROS 图像订阅逐步开发多输入感知策略状态 |
 | [把模型从仿真带到真机](Hands-On-Sim2Real) | 校验 observation、action、关节顺序和真机安全 |
 
 ## 状态切换

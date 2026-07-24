@@ -22,6 +22,7 @@
 | --- | --- |
 | 新增固定姿态或公式轨迹 | [自定义状态参考](Custom-State) |
 | 接入 ONNX、NPZ 或动作回放 | [模型动作教程](Hands-On-Model-State) |
+| 用外部 ROS 图像驱动多输入策略 | [深度感知行走 Mod 开发实录](Hands-On-Depth-Policy-State) |
 | 管理模型资产和惰性资源 | [模型、资源与 launch](Model-And-Launch) |
 | 修改按键、组合键或摇杆映射 | [遥控器 YAML 配置](Remote-Config) |
 | 新增状态之间的切换方式 | [自定义过渡教程](Hands-On-Custom-Transition) |

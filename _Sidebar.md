@@ -9,6 +9,7 @@
 
 - [自定义状态参考](Custom-State)
 - [模型动作 Mod](Hands-On-Model-State)
+- [深度感知行走 Mod 开发实录](Hands-On-Depth-Policy-State)
 - [模型、资源与 launch](Model-And-Launch)
 - [自定义过渡教程](Hands-On-Custom-Transition)
 - [双状态运行混合](Hands-On-Dual-Running-Blend)
