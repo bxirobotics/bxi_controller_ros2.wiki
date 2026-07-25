@@ -41,9 +41,9 @@ RemoteEventAdapter(...)
 
 ## 3. Mod 动态模块
 
-每个清单先校验 schema、id、版本和 API。依赖拓扑排序后，入口模块或 `factory: module:Class` 引用以带哈希和 generation 的私有包名导入，使相对 import 可用且热重载不会复用旧模块。
+每个清单先校验 schema、id、版本和 API。依赖拓扑排序后，入口模块或 `factory: module:Class` 引用以由 Mod id 确定的私有包名导入，使相对 import 可用并隔离不同 Mod 的模块命名空间。
 
-加载失败会关闭新资源、移除动态模块、恢复过渡插件快照，并回滚 Python exports 和 `sys.path` 引用计数。
+加载失败会关闭新资源、移除动态模块、恢复过渡插件快照，并撤销 Python exports 和对应的 `sys.path` 修改。
 
 ## 4. 配置合成
 
@@ -75,7 +75,6 @@ RemoteEventAdapter(...)
 
 ```text
 复制最新传感器和 raw cmd velocity
-check_hot_reload(dt)
 RemoteEventAdapter 处理槽位变化
 state_machine.update(dt, events)
   -> 活动过渡可中断事件
@@ -115,9 +114,9 @@ route 只有 `action` 时不切状态。状态机先查全局 handler，再调�
 
 状态信息话题包含当前状态、pending/active transition、本周期事件以及 states、profiles 和 remote events 快照。
 
-## 11. 热重载提交
+## 11. 固定运行时
 
-重载先完整构建新运行时。成功后才解绑旧状态并关闭旧 `ModRuntime`；失败则清理新对象并恢复旧引用。当前完整状态名存在时会作为新初始状态。
+Mod、资源、动态模块和状态图只在节点启动时构建。启动失败会清理已经创建的资源、模块和注册项；启动成功后运行时保持不变。修改系统 YAML、Mod 或资产后必须重启节点，控制循环不扫描文件，也不动态替换状态机。
 
 ## 12. 扩展边界
 

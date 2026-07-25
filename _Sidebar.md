@@ -33,7 +33,6 @@
 
 - [架构总览](Architecture)
 - [框架底层原理](Framework-Internals)
-- [热重载](Hot-Reload)
 - [发布保护](Release-Protection)
 - [高级配置范式](Advanced-Recipes)
 - [工程化组合示例](Hands-On-High-Ceiling)

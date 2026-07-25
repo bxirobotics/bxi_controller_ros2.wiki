@@ -137,5 +137,5 @@ visibility: protected
 4. action 有 handler，事件至少有一条 route。
 5. `running_blend` 的 `advance` 语义正确。
 6. `on_bind/on_unbind` 和资源 `close()` 对称。
-7. 开启热重载后验证成功与失败回滚。
+7. 修改 Mod 后重启节点，验证成功加载以及错误配置能在启动阶段明确失败。
 8. 发布前运行 sanitizer `--self-check`。

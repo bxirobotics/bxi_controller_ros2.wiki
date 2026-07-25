@@ -63,7 +63,6 @@ src/bxi_example_py_elf3/
       state_library.py                 # 渐进式状态基类和动作回放状态
       state_machine.py
       transition_core.py
-      hot_reload.py
 ```
 
 ## 运行时对象
@@ -75,7 +74,6 @@ src/bxi_example_py_elf3/
 | `StateBuildContext` | 为状态工厂提供名称、稳定 state id 和强类型参数读取 |
 | `RobotStateMachine` | 处理事件、延迟、过渡、状态生命周期和图导出 |
 | `RemoteEventAdapter` | 把 `MotionCommands` 槽位变化转成 Mod 事件 |
-| `HotReloadMixin` | 原子重建整个 Mod 运行时，失败时保留旧运行时 |
 
 ## 命名空间
 

@@ -36,7 +36,7 @@ Transition 决定源状态到目标状态之间怎样生成电机帧，用来避
 | 教程 | 何时需要 |
 | --- | --- |
 | [编写 UDP 自定义输入 Driver](Hands-On-Custom-Input-Driver) | 接入一种新的设备或通信协议 |
-| [工程化组合示例](Hands-On-High-Ceiling) | 组合多个 Mod、资源、热重载和发布保护 |
+| [工程化组合示例](Hands-On-High-Ceiling) | 组合多个 Mod、资源、启动校验和发布保护 |
 
 ## 教程与参考手册的区别
 

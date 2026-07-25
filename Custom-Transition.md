@@ -4,7 +4,7 @@
 
 当前有两种放置方式：
 
-- 业务专用：放在对应 Mod 中，由 entrypoint 模块导入，支持 Mod 热重载和回滚。
+- 业务专用：放在对应 Mod 中，由 entrypoint 模块在节点启动时导入。
 - 框架通用：放在 `bxi_example_py_elf3/transitions/`，随节点启动自动发现，修改后需重启。
 
 ## 生命周期
@@ -75,7 +75,7 @@ Mod 的 `plugin.py` 必须导入该模块：
 from . import pose_hold  # noqa: F401，导入时注册 type_name
 ```
 
-Mod 加载器会对动态过渡注册做快照；热重载失败时恢复旧插件，关闭旧 Mod 时移除旧动态类型。
+Mod 加载器会对动态过渡注册做快照；启动加载失败时恢复原注册表，关闭 `ModRuntime` 时移除对应动态类型。
 
 ## 配置 profile
 
@@ -142,4 +142,4 @@ sequence
 3. 配置由 `ConfigReader` 严格读取。
 4. Session 数据只在 `on_start()` 初始化。
 5. 所需状态能力在 `validate_states()` 检查。
-6. 资源释放和热重载失败回滚没有副作用。
+6. 启动加载失败后的资源和注册项清理没有副作用。

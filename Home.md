@@ -30,7 +30,7 @@
 | 配置双状态实时混合 | [双状态运行混合](Hands-On-Dual-Running-Blend) |
 | 接入 UDP、串口或新输入协议 | [自定义输入 Driver 教程](Hands-On-Custom-Input-Driver) |
 | 把仿真模型部署到真机 | [Sim2Real 教程](Hands-On-Sim2Real) |
-| 组织多个 Mod、热重载和发布 | [工程化组合示例](Hands-On-High-Ceiling) |
+| 组织多个 Mod、启动校验和发布 | [工程化组合示例](Hands-On-High-Ceiling) |
 
 所有专题教程集中在 [专题教程索引](Hands-On-Series)。
 
@@ -48,7 +48,7 @@
 ## 理解框架
 
 - 想先知道各组件如何连接：阅读 [架构总览](Architecture)。
-- 需要调试加载、每帧执行或热重载：阅读 [框架底层运行原理](Framework-Internals)。
+- 需要调试启动加载、每帧执行或状态切换：阅读 [框架底层运行原理](Framework-Internals)。
 - 从旧提交 `0f90a49` 升级：阅读 [版本迁移指南](Migration-From-0f90a49)。
 
 ## 四条开发原则

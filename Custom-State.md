@@ -120,7 +120,7 @@ routes:
 | `on_update(ctx, dt)` | 当前状态每个控制周期 | 生成电机输出 |
 | `on_action(ctx, name)` | route 指定 action 时 | 执行动作并返回是否处理 |
 | `on_exit(ctx)` | 成功切出时 | 默认保存上一个状态电机帧 |
-| `on_unbind(ctx)` | 热重载或节点关闭 | 释放 `on_bind` 创建的资源 |
+| `on_unbind(ctx)` | 节点关闭 | 释放 `on_bind` 创建的资源 |
 
 不要在 `__init__()` 中访问 ROS node 上下文；构造阶段只有工厂依赖和清单参数。
 

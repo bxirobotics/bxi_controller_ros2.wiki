@@ -1,6 +1,6 @@
 # Mod 系统
 
-Mod 是当前状态侧的最小部署单元。一个目录同时携带清单、Python 代码和资产，可以被发现、校验、热重载和整体移除。
+Mod 是当前状态侧的最小部署单元。一个目录同时携带清单、Python 代码和资产，可以在节点启动时被发现、校验、加载和整体移除。
 
 ## 目录结构
 
@@ -71,7 +71,7 @@ enable: false
 enable: true
 ```
 
-禁用后，该 Mod 的状态、事件、routes、资源、Transition 和 Python exports 都不会进入运行时。启用的 Mod 如果依赖已禁用 Mod，加载器会明确报错。禁用目录仍在热重载监控范围内，因此开发模式下把 `false` 改成 `true` 可以触发运行时重建。
+禁用后，该 Mod 的状态、事件、routes、资源、Transition 和 Python exports 都不会进入运行时。启用的 Mod 如果依赖已禁用 Mod，加载器会明确报错。修改 `enable` 后需要重启控制节点。
 
 启动日志会分别列出已启用和已禁用的 Mod。
 
@@ -163,7 +163,7 @@ def create_mod(context: ModLoadContext) -> ModDefinition:
     )
 ```
 
-`context.resource()` 返回 `ResourceHandle`，不会立即加载模型。第一次 `handle.get()` 时才调用加载函数，之后复用缓存实例。`context.asset()` 只允许访问当前 Mod 的 `assets/` 内存在的文件，并把真实使用路径记录到 `ResourceManager.loaded_paths`；热重载器另行监控整个 Mod 根目录。
+`context.resource()` 返回 `ResourceHandle`，不会立即加载模型。第一次 `handle.get()` 时才调用加载函数，之后复用缓存实例。`context.asset()` 只允许访问当前 Mod 的 `assets/` 内存在的文件。
 
 共享资源可以由一个无状态 Mod 提供，使用方通过 `requires` 依赖它。
 
@@ -180,7 +180,7 @@ def create_mod(context: ModLoadContext) -> ModDefinition:
 
 本地状态、事件和 profile 会自动加 `id/` 前缀。系统级 transition profile（如 `soft_switch`）保持全局名称。
 
-`python_exports` 用于把 Mod 内的顶层 Python 包临时加入导入路径。导出的目录必须包含 `__init__.py`，不同 Mod 不得导出同名包。热重载关闭旧运行时时会移除对应模块和路径。
+`python_exports` 用于把 Mod 内的顶层 Python 包临时加入导入路径。导出的目录必须包含 `__init__.py`，不同 Mod 不得导出同名包。节点关闭 `ModRuntime` 时会移除对应模块和路径。
 
 ## 依赖和版本
 
@@ -197,7 +197,7 @@ requires:
 
 ## 校验规则
 
-启动或热重载时会检查：
+节点启动时会检查：
 
 - `schema/api` 缺省或显式值为 `1`、合法且唯一的 Mod id。
 - `enable` 是布尔值，且启用 Mod 不依赖已禁用 Mod。

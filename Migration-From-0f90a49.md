@@ -25,7 +25,7 @@ data/mjlab_model/
 | 模型挂在 `ctx` 动态属性 | `ResourceKey` + `ResourceHandle` |
 | 模型放 `data/*_model` | 模型放所属 Mod 的 `assets/` |
 | 按单个类/模型做发布删除 | `visibility: protected` 删除整个 Mod |
-| 热重载中央状态模块 | 原子重建所有 Mod 和资源 |
+| 热重载中央状态模块 | 不再支持运行时重载；修改后重启控制节点 |
 
 ## 状态名变化
 
@@ -83,9 +83,9 @@ python3 tools/sanitize_release.py --out /tmp/public_release --self-check
 
 工具会检查跨 Mod route 推导出的依赖和显式 `requires`，防止公开 Mod 依赖被删除 Mod。
 
-## 热重载迁移
+## 运行时更新方式
 
-`/hot_reload:=true` 仍是入口，但监控对象变为系统 YAML、内置 Mod 根和 `mod_paths` 下的所有文件。重载失败会关闭新资源并恢复旧状态机；成功后尽量保留当前完整状态名。
+`/hot_reload` 参数已经删除。系统 YAML、Mod 清单、状态代码、Transition 或模型资产发生变化后，需要重启控制节点。所有发现、依赖排序、资源注册和状态图校验都在启动阶段完成；运行期间不扫描文件，也不替换状态机对象。
 
 ## index 冲突
 

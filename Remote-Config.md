@@ -6,21 +6,13 @@
 src/remote_controller/config/xbox_default.yaml
 ```
 
-`remote_controller` 支持热重载这个 YAML。开关写在 remote_controller 的 launch 文件中：
-
-```python
-"--hot-reload", "false"
-```
-
-如果要开启，改成 `"true"` 后重新 build。
-
-推荐不用 `--symlink-install`：修改 `src/remote_controller/config/xbox_default.yaml` 后，执行：
+`remote_controller` 只在启动时读取一次 YAML，运行期间不会扫描或重新加载配置。修改 `src/remote_controller/config/xbox_default.yaml` 后，执行：
 
 ```bash
 colcon build --packages-select remote_controller
 ```
 
-build 更新 `install/` 目录后，正在运行的 `remote_controller` 会重新加载配置。YAML 解析失败时会保留旧配置继续运行。
+build 更新 `install/` 目录后，重启 `remote_controller`。YAML 解析失败会使新进程启动失败，并直接报告配置错误。
 
 推荐从上到下按这条线理解：
 

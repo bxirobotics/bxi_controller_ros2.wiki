@@ -107,7 +107,7 @@ transition:
 
 ## 5. 验证
 
-启用热重载后修改插件，日志应显示整个 ModRuntime 重建成功。常见错误：
+修改插件后重启控制节点；启动日志应显示 ModRuntime 构建成功。常见错误：
 
 - `unknown transition type`：`plugin.py` 没导入模块。
 - `duplicate transition type`：名称未包含唯一 Mod 命名空间。

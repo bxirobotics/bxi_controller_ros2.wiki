@@ -54,7 +54,7 @@ def create_mod(context: ModLoadContext) -> ModDefinition:
 
 `context.resource(POLICY)` 只返回 `ResourceHandle`。状态第一次调用 `handle.get()` 时才创建模型；之后返回相同实例。这样未进入的动作不会占用推理资源。
 
-热重载或节点关闭时，资源管理器会按逆序调用已加载实例的 `close()`（若存在），然后清空缓存。
+节点关闭时，资源管理器会按逆序调用已加载实例的 `close()`（若存在），然后清空缓存。
 
 多个状态共享模型时，让它们持有同一个 handle。多个 Mod 共享模型时，优先拆出一个无状态资源 Mod，并用 `requires` 声明依赖。
 
@@ -91,7 +91,7 @@ mods/com.bxi.basic_actions/assets/model_normal.onnx
 
 ## launch 的职责
 
-launch 负责启动仿真或硬件、设置 `/topic_prefix`、覆盖 `/state_machine_config`、`/hot_reload` 和状态信息参数。Mod 自己使用的模型路径不应硬编码进 launch；由资源加载函数相对 Mod 根解析。
+launch 负责启动仿真或硬件、设置 `/topic_prefix`、覆盖 `/state_machine_config` 和状态信息参数。Mod 自己使用的模型路径不应硬编码进 launch；由资源加载函数相对 Mod 根解析。
 
 ## 验证
 

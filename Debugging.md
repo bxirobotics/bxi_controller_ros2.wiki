@@ -6,12 +6,12 @@
 
 | 现象 | 首先检查 |
 | --- | --- |
-| 节点启动或热重载时 Mod 加载失败 | Mod 清单、factory、依赖和参数 |
+| 节点启动时 Mod 加载失败 | Mod 清单、factory、依赖和参数 |
 | 按键没有消息 | `sources -> controls -> outputs` |
 | 有 `/motion_commands` 但不切状态 | Mod `events` 和当前状态的 route |
 | 状态已切换但没有正确输出 | `on_enter/on_update` 和 MotorFrame |
 | 切换过程跳变或报 capability 错误 | Transition 与 Entry/RunningFrameProvider |
-| 修改后没有生效 | 热重载监控范围和回滚日志 |
+| 修改后没有生效 | 是否重新构建并重启了对应节点 |
 | 模型文件报错 | Resource asset 路径、loader 和预热阶段 |
 
 ## 构建
@@ -59,7 +59,7 @@ ros2 topic echo /simulation/state_machine_info
 - `context.asset()` 路径应写 `assets/file.onnx`。
 - 模型是惰性资源；仅加载 Mod 不会打开文件，首次 `ResourceHandle.get()` 才加载。
 - 在 `on_prepare()` 预热，不要在插件 import 时创建推理 Session。
-- 模型热重载失败时旧模型会继续工作，查看具体异常。
+- 替换模型后需要重启控制节点；启动失败时查看具体资源加载异常。
 
 ## 按键有输出但状态不切换
 
@@ -89,13 +89,12 @@ Transition 负责状态切换期间的电机帧，用来避免源、目标状态
 - `unknown fields`：`ConfigReader.finish()` 发现字段拼写错误。
 - 发生突跳：检查进入帧与 `on_enter()` 后第一帧是否一致。
 
-## 热重载没有生效
+## 修改后没有生效
 
-- `/hot_reload` 是否为 true。
-- 文件是否位于系统 YAML、内置 mods 或 `mod_paths`。
-- 状态机正在过渡时会暂缓。
-- 查看 `Mod hot reload failed`；失败不会替换旧运行时。
-- 核心 `utils/` 和内置 `transitions/` 修改需要重启。
+- Mod、系统 YAML、模型资产和遥控器 YAML 都只在对应节点启动时读取。
+- 修改源码后先重新构建工作区，再重启控制节点或 `remote_controller`。
+- 使用 `--symlink-install` 时 Python 源码可能直接生效，但仍然必须重启进程。
+- 启动失败不会进入控制循环；根据首个加载异常修正清单、依赖、模块或资源路径。
 
 ## 发布树失败
 

@@ -483,7 +483,7 @@ states:
     index: 20
 ```
 
-其他字段全部不变。这个例子用 YAML 是为了能直接运行；换成 ONNX 时，只需让 loader 返回推理器。资源只能通过 `resource.asset("assets/...")` 访问本 Mod 的 `assets/`；实际使用路径会进入热重载追踪。资源对象有 `close()` 时，运行时关闭会自动调用。
+其他字段全部不变。这个例子用 YAML 是为了能直接运行；换成 ONNX 时，只需让 loader 返回推理器。资源只能通过 `resource.asset("assets/...")` 访问本 Mod 的 `assets/`。资源对象有 `close()` 时，节点关闭会自动调用。
 
 停在本级：多个状态共享模型，或对象需要惰性初始化、缓存和可靠释放。
 
@@ -556,7 +556,7 @@ routes:
     transition: wave_entry
 ```
 
-Transition 与其动态模块会一起参与热重载和失败回滚。完整字段、能力校验和测试方法见 [手把手自定义过渡](Hands-On-Custom-Transition)。
+Transition 与其动态模块会在节点启动时一起加载；加载失败会清理已创建的资源、模块和注册项。完整字段、能力校验和测试方法见 [手把手自定义过渡](Hands-On-Custom-Transition)。
 
 停在本级：内置 instant/hold/gain ramp/running blend/sequence 已不够表达切换过程。
 
@@ -610,7 +610,7 @@ def on_unbind(self, ctx):
     self.subscription = None
 ```
 
-之后在 `_calculate()` 或 `infer_position()` 中读取 `enabled/external_scale`。热重载会先对旧状态调用 `on_unbind()`，所以忘记释放会产生重复订阅、重复 service 或悬空 callback。
+之后在 `_calculate()` 或 `infer_position()` 中读取 `enabled/external_scale`。节点关闭时框架会对状态调用 `on_unbind()`；忘记释放会让订阅、service 或 callback 无法按生命周期确定地销毁。
 
 保持不变：Mod ID、状态名、routes、Resource 和 Transition。
 
@@ -676,7 +676,7 @@ outputs:
 
 每次只证明当前层正确，再升一级：
 
-- 节点启动或热重载日志中没有 Mod 加载、参数、依赖或 route 校验错误。
+- 节点启动日志中没有 Mod 加载、参数、依赖或 route 校验错误。
 - 仿真中先验证关节顺序、范围、第一帧、退出帧和 `advance=False`。
 - dataclass 不保留无用参数；错误字段能在加载期失败。
 - 模型资源没有在 import 或状态 `__init__()` 阶段加载。

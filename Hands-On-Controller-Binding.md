@@ -95,6 +95,6 @@ ros2 topic echo /simulation/state_machine_info
 - 消息有值但不切换：当前状态没有该 event 的 route。
 - 一按触发多次：应使用 `edge`，或检查按键 source 的 hold 设置。
 - 多事件冲突：同一状态下两个 event 可同时匹配同一槽位和值，Mod 加载会拒绝。
-- 修改遥控器 YAML 后无效：它不属于 Mod 热重载，重启 `remote_controller`。
+- 修改遥控器 YAML 后无效：配置只在启动时读取；重新构建并重启 `remote_controller`。
 
 下一课：[自定义过渡](Hands-On-Custom-Transition)。
