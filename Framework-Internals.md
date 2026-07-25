@@ -19,25 +19,25 @@
 
 `edge` 只在条件由 false 变 true 时触发；`level` 持续反映条件；`analog` 每帧写连续值。
 
-## 2. BxiExample 启动
+## 2. 平台适配层与框架启动
 
 ```text
-load_files()
-  -> 读取系统状态机 YAML
-load_mod_runtime()
-  -> 发现和排序 Mod
-  -> 准备 python_exports
-  -> 加载 entrypoint 或各状态的约定 factory
-  -> 注册资源、状态工厂和显式 Transition 插件
-  -> 合成并校验运行配置
-build_robot_states()
-  -> 分配稳定 state id
-  -> 调用工厂并校验 params
-  -> 写入 speed profile 和 manifest
-bind_robot_states()
-RobotStateMachine(...)
-RemoteEventAdapter(...)
+BxiExample
+  -> 读取 ROS 参数和系统状态机 YAML
+  -> 创建 ROS subscription / publisher / service client
+  -> 创建一个 RobotControlFramework
+
+RobotControlFramework
+  -> load_mod_runtime()
+  -> build_robot_states()
+  -> 绑定状态
+  -> 创建 RobotStateMachine
+  -> 创建 RemoteEventAdapter
 ```
+
+`BxiExample` 不再持有 `ModRuntime`、状态实例或状态机，也不再代理 `set_motor_target()`、`request_state()` 和模型预热等框架能力。这些由 `RobotControlFramework` 作为 `RobotControlContext` 的实现统一提供。
+
+这里只抽出一个完整框架对象，没有再把时钟、传感器、电机总线等拆成一组平台接口。这使主调用路径保持直接，同时把状态机逻辑从 ROS 节点中移开。
 
 ## 3. Mod 动态模块
 
@@ -74,16 +74,18 @@ RemoteEventAdapter(...)
 ## 7. 每个控制周期
 
 ```text
-复制最新传感器和 raw cmd velocity
-RemoteEventAdapter 处理槽位变化
-state_machine.update(dt, events)
-  -> 活动过渡可中断事件
-  -> pending delay
-  -> 当前状态 event route
-  -> transition session 或 current.on_update()
-发布 ActuatorCmds
-按频率发布 state_machine_info
+BxiExample 在同一把观测锁内复制最新传感器和 raw cmd velocity
+  -> 构造 RobotObservation
+  -> 取出已排队 events
+  -> framework.update(observation, events, dt)
+       -> 更新 RobotControlContext 的当前周期快照
+       -> state_machine.update(dt, events)
+       -> Transition 或当前状态生成最终 MotorFrame
+  -> BxiExample 把 MotorFrame 写入 ActuatorCmds 并发布
+  -> BxiExample 按频率发布 state_machine_info
 ```
+
+`RobotObservation` 是一个完整周期快照，而不是指向 ROS 消息的引用。框架的返回值是 `MotorFrame | None`：有输出时由平台适配层决定如何发给硬件，没有输出时不发新的电机命令。
 
 ## 8. 状态切换
 
@@ -129,4 +131,6 @@ Mod、资源、动态模块和状态图只在节点启动时构建。启动失�
 
 ## 13. 公共 API 边界
 
-客户 Mod 只导入 `bxi_example_py_elf3.mod_api`。`_runtime` 保存 Mod loader、ResourceManager、状态构建器、状态机和 Transition 注册/编译逻辑。公开生命周期使用 `RobotControlContext` Protocol，不直接绑定 `BxiExample`；旧 `utils` 扩展入口已移除。
+客户 Mod 只导入 `bxi_example_py_elf3.mod_api`。`_runtime` 保存 `RobotControlFramework`、Mod loader、ResourceManager、状态构建器、状态机和 Transition 注册/编译逻辑。公开生命周期使用 `RobotControlContext` Protocol，不直接绑定 `BxiExample`；旧 `utils` 扩展入口已移除。
+
+`ctx.ros_node` 是为必须创建 ROS subscription、service 或 timer 的高阶 Mod 保留的显式逃生口。普通状态不应使用它；一旦使用，该 Mod 就是主动选择 ROS 集成，而不是框架的主控制链路依赖 ROS。

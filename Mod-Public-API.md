@@ -31,7 +31,7 @@ from bxi_example_py_elf3.mod_api import (
 
 ## 控制上下文
 
-公开生命周期使用 `RobotControlContext`，不再依赖具体的 `BxiExample` 类。状态只面向这份能力契约编程，因此控制节点可以继续重构而不迫使客户 Mod 跟着修改。
+公开生命周期使用 `RobotControlContext`，不再依赖具体的 `BxiExample` 类。当前由 `RobotControlFramework` 实现这份能力契约；状态只面向契约编程，因此 ROS/硬件适配层可以改变而不迫使客户 Mod 跟着修改。
 
 | 能力 | 主要成员 |
 | --- | --- |
@@ -57,6 +57,8 @@ def on_bind(self, ctx):
 ```
 
 在 `on_unbind()` 中销毁自己创建的 ROS 实体。
+
+这是显式的平台扩展点：使用它的 Mod 会依赖 ROS，而只使用观测、事件、Resource 和 `MotorFrame` 的 Mod 不会与 `BxiExample` 或具体硬件绑定。
 
 ## Transition 能力
 
