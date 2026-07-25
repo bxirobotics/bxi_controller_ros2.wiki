@@ -44,7 +44,7 @@ states:
   hold:
     factory: state:HoldState
     label: 保持姿态
-    index: 20
+    priority: 100
 ```
 
 ```python
@@ -98,7 +98,7 @@ states:
   hold:
     manifest:
       label: 保持姿态
-      index: 20
+      priority: 100
       group: Customer
       icon: pause
 
@@ -228,11 +228,12 @@ def on_action(self, ctx, action_name):
     return True
 ```
 
-## 状态 id 与界面 index
+## 状态 id、priority 与界面 index
 
 - `states.<local>.id`：运行时 int32 id；默认由完整状态名稳定计算。
-- `states.<local>.manifest.index`：界面排序号。
+- `states.<local>.manifest.priority`：界面顺序优先级，数值越大越靠前，默认 `0`。
+- `states.<local>.manifest.index`：框架生成的界面位置；仅在必须固定绝对位置时显式配置。
 
-重复的界面 index 会自动移动到未占用值并告警；非法 index 或真正 state id 冲突仍会阻止加载。
+相同 priority 按完整状态名升序排列。两个显式 index 重复、index 非法或真正的 state id 冲突都会阻止加载。
 
 完整可运行步骤见 [手把手自定义状态](Hands-On-Custom-State)。

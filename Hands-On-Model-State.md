@@ -109,7 +109,7 @@ states:
   motion:
     manifest:
       label: 模型动作
-      index: 20
+      priority: 100
       group: Customer
       icon: animation
       confirm: true

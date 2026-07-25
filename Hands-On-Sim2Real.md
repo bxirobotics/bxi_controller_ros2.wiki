@@ -100,7 +100,7 @@ states:
     speed_profile: safe_walk
     manifest:
       label: 客户步态
-      index: 30
+      priority: 100
       group: Customer
       confirm: true
       confirm_message: 首次真机验证，请使用吊架

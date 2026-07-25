@@ -88,7 +88,7 @@ states:
   sin_wave:
     factory: state:SinWaveState
     label: 正弦摆动
-    index: 20
+    priority: 100
     group: Customer
     icon: waves
     params:

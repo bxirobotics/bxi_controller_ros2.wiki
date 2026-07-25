@@ -179,7 +179,7 @@ states:
     factory: state:WaveState
     id: 12345
     label: 示例
-    index: 20
+    priority: 100
     group: Customer
     icon: waves
     confirm: true
@@ -189,7 +189,9 @@ states:
       amplitude: 0.4
 ```
 
-`factory: module:Class` 用于没有 entrypoint 的约定加载。状态 `id` 是可选 int32；`index` 是 `manifest.index` 的简写和非负 UI 序号。`label/index/group/icon/confirm/confirm_message` 均可直接写，也可继续放在 `manifest` 中，但不能同时给出冲突值。重复 index 会自动重分配并告警。`params` 的类型和允许字段由类的 dataclass `Params` 或显式插件工厂决定。
+`factory: module:Class` 用于没有 entrypoint 的约定加载。状态 `id` 是可选 int32。`priority` 是界面顺序优先级，必须是整数，数值越大越靠前，默认 `0`；相同 priority 按完整状态名升序排列。加载器据此自动生成非负、唯一的 `manifest.index`。
+
+`index` 仍可作为高级固定位置选项显式配置；两个显式 index 重复会报错退出。`label/priority/index/group/icon/confirm/confirm_message` 均可直接写，也可放在 `manifest` 中，但不能同时给出冲突值。`params` 的类型和允许字段由类的 dataclass `Params` 或显式插件工厂决定。
 
 ### routes
 

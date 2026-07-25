@@ -69,15 +69,15 @@ ros2 topic echo /simulation/state_machine_info
 4. 是否正在等待 `delay` 或处于活动过渡。
 5. 同一状态是否存在可同时触发的输入；加载器会提前拒绝。
 
-## index 冲突
+## priority 与 index
 
-重复 `manifest.index` 会产生警告但不会退出：
+正常状态只写 `manifest.priority`。数值越大越靠前，相同 priority 按完整状态名升序排列，框架会自动生成 index。
 
 ```text
-RuntimeWarning: ... keeps index N; ... was reassigned to index M
+ValueError: duplicate explicit state manifest index N: 'state-a' and 'state-b'
 ```
 
-首次声明者保留，后续状态自动移动。负数、布尔值、字符串仍是配置错误。
+只有确实需要固定绝对位置时才显式写 `manifest.index`。两个显式 index 重复会直接终止启动；负数、布尔值和字符串同样是配置错误。
 
 ## 过渡错误
 

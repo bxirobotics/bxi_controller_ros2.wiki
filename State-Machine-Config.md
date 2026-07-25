@@ -72,7 +72,7 @@ states:
     id: 12345                 # 可选；默认由完整名称稳定计算
     manifest:
       label: 波浪动作
-      index: 20
+      priority: 100
       group: Customer
       icon: waves
       confirm: true
@@ -82,7 +82,7 @@ states:
       amplitude: 0.4
 ```
 
-`manifest.index` 是界面排序号，不是状态机 id。重复 index 会自动重新分配并告警。`params` 必须由工厂的 `StateBuildContext` 完整消费。
+`manifest.priority` 控制界面顺序：数值越大越靠前，默认 `0`；相同值按完整状态名升序排列。框架自动生成唯一 index，它与状态机 id 无关。只有必须固定绝对位置时才显式写非负 `manifest.index`，重复的显式 index 会阻止启动。`params` 必须由工厂的 `StateBuildContext` 完整消费。
 
 ## 速度 profile
 

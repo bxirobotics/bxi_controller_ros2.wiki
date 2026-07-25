@@ -60,12 +60,12 @@ transition_profiles:
 
 states:
   customer_walk:
-    manifest: {label: 客户步态, index: 30, group: Customer}
+    manifest: {label: 客户步态, priority: 100, group: Customer}
     speed_profile: customer_walk
   customer_gesture:
     manifest:
       label: 客户动作
-      index: 31
+      priority: 90
       group: Customer
       confirm: true
       confirm_message: 请确保周围安全

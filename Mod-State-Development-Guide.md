@@ -100,7 +100,7 @@ states:
   wave:
     factory: state:WaveState
     label: 挥手示例
-    index: 20
+    priority: 100
     group: Customer
     icon: waving_hand
     confirm: true
@@ -480,7 +480,7 @@ states:
   wave:
     # 删除 factory: state:WaveState
     label: 挥手示例
-    index: 20
+    priority: 100
 ```
 
 其他字段全部不变。这个例子用 YAML 是为了能直接运行；换成 ONNX 时，只需让 loader 返回推理器。资源只能通过 `resource.asset("assets/...")` 访问本 Mod 的 `assets/`。资源对象有 `close()` 时，节点关闭会自动调用。

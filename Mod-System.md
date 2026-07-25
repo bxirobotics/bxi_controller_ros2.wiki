@@ -28,7 +28,7 @@ states:
   wave:
     factory: state:WaveState
     label: 挥手示例
-    index: 20
+    priority: 100
     group: Customer
     icon: waving_hand
 
@@ -45,7 +45,7 @@ routes:
 
 route 决定状态切换的方向，`transition` 决定切换期间如何生成电机帧。之所以把两者分开，是因为同一对状态可能需要不同的安全切换方式：直接替换不连续的 `qpos/kp/kd` 可能产生突跳，而保持、增益渐变或双状态混合可以分别适配不同动作。
 
-`schema/api` 缺省为 `1`。没有 `entrypoint` 时，每个状态用 `factory: module:Class`；如果目录已有 `plugin.py`，则缺省入口为 `plugin:create_mod`。简写的 `label/index/group/icon/confirm/confirm_message` 会归一化到内部 `manifest`，完整旧写法继续兼容。
+`schema/api` 缺省为 `1`。没有 `entrypoint` 时，每个状态用 `factory: module:Class`；如果目录已有 `plugin.py`，则缺省入口为 `plugin:create_mod`。简写的 `label/priority/index/group/icon/confirm/confirm_message` 会归一化到内部 `manifest`，完整写法继续兼容。
 
 跨 Mod 使用基础状态和事件时，应声明依赖：
 
@@ -210,7 +210,9 @@ requires:
 - 所有事件至少被一条 route 使用。
 - 初始状态存在，speed profile 引用有效。
 
-`manifest.index` 必须是非负整数。发生重复时，首次声明者保留原值，后续状态从原值加一开始寻找未占用 index，并输出 `RuntimeWarning`，不会终止加载。分配器会提前保留所有合法显式 index，避免抢占后续声明。
+普通状态只需配置整数 `manifest.priority`，数值越大越靠前；没有配置时默认为 `0`。加载器按 priority 降序排列，同一 priority 再按完整状态名升序排列，从 `0` 开始生成唯一的 UI index，因此 Mod 的发现顺序不会影响界面顺序。
+
+`manifest.index` 是高级固定位置选项，通常不要配置。显式 index 必须是非负整数，加载器会先保留这些位置，再把自动排序的状态填入其余位置；两个状态显式声明相同 index 会直接阻止启动。
 
 状态内部的 `id` 与 UI `manifest.index` 不同：未显式配置 `states.<name>.id` 时，state id 根据完整状态名计算稳定 CRC32；真正 CRC 冲突时才要求显式指定。
 

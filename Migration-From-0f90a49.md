@@ -87,6 +87,6 @@ python3 tools/sanitize_release.py --out /tmp/public_release --self-check
 
 `/hot_reload` 参数已经删除。系统 YAML、Mod 清单、状态代码、Transition 或模型资产发生变化后，需要重启控制节点。所有发现、依赖排序、资源注册和状态图校验都在启动阶段完成；运行期间不扫描文件，也不替换状态机对象。
 
-## index 冲突
+## 状态显示顺序
 
-当前加载器不会因两个 `manifest.index` 相同而直接退出。首次声明者保留原值，冲突状态会移到后续未占用 index，并输出 `RuntimeWarning`。非法值仍会报错。
+普通 Mod 不再手工维护 `manifest.index`，改为声明整数 `manifest.priority`：数值越大越靠前，相同 priority 按完整状态名升序排列，框架自动生成唯一 index。确实需要固定位置时仍可显式声明非负 index，但两个显式 index 重复会直接终止启动。

@@ -15,7 +15,7 @@ events:
   activate: {slot: btn_10, value: 8}
 
 states:
-  custom: {manifest: {label: 自定义, index: 20}}
+  custom: {manifest: {label: 自定义, priority: 100}}
 
 routes:
   - {from: com.bxi.basic_actions/normal, event: activate, to: custom}
