@@ -37,7 +37,7 @@ from bxi_example_py_elf3.mod_api import (
 | --- | --- |
 | 本周期观测 | `current_q`、`current_dq`、`current_quat_xyzw/wxyz`、`current_omega` |
 | 速度命令 | `current_raw_cmd_vel`、`current_cmd_vel`、`speed_profiles` |
-| 控制默认值 | `joint_nominal_pos`、`joint_kp`、`joint_kd`、`dof_num` |
+| 机器人结构 | `dof_num` |
 | 最近输出 | `pos_last`、`kp_last`、`kd_last` 和对应的 `*_last_state` |
 | 输出与切换 | `set_motor_target()`、`request_state()` |
 | 模型与安全 | `preheat_model()`、`is_orientation_unsafe()` |
@@ -45,6 +45,8 @@ from bxi_example_py_elf3.mod_api import (
 | 日志和 ROS | `get_logger()`、`ros_node` |
 
 新状态优先读取 `current_*` 快照。`qpos`、`quat_xyzw` 等传感器缓存仍在 Protocol 中供已有状态兼容，但普通控制逻辑不需要绕过当前周期快照。
+
+目标姿态和 kp/kd 属于状态输出语义，不属于控制上下文。状态应通过自己的参数、Resource、模型或常量构造完整 `MotorFrame`；需要保持连续时，可以明确选择 `pos_last/kp_last/kd_last`，但必须考虑来源状态是否为零力矩。
 
 需要创建自定义 ROS subscription、service 或 timer 时，使用高级出口：
 

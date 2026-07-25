@@ -133,6 +133,9 @@ from bxi_example_py_elf3.mod_api import PoseState
 
 
 class WaveState(PoseState):
+    def gains(self, ctx):
+        return ctx.kp_last, ctx.kd_last
+
     def target_position(self, ctx):
         qpos = ctx.pos_last.copy()
         qpos[4] += 0.35
@@ -158,6 +161,9 @@ from bxi_example_py_elf3.mod_api import ProceduralState
 
 
 class WaveState(ProceduralState):
+    def gains(self, ctx):
+        return ctx.kp_last, ctx.kd_last
+
     def compute_frame(self, ctx, elapsed):
         qpos = ctx.pos_last.copy()
         qpos[4] += 0.35
@@ -165,7 +171,7 @@ class WaveState(ProceduralState):
         return self.frame(ctx, qpos)
 ```
 
-`self.frame(ctx, qpos)` 默认使用 `ctx.joint_kp/joint_kd`。需要特殊增益时，可覆盖 `gains(ctx)`，也可传 `self.frame(ctx, qpos, kp=..., kd=...)`。
+`self.frame(ctx, qpos)` 会调用当前状态的 `gains(ctx)`；框架不再提供与具体机器人耦合的全局增益。这里明确沿用上一控制帧的 kp/kd。需要从零力矩状态进入或使用特殊增益时，应让状态返回自身经过验证的 kp/kd，也可传 `self.frame(ctx, qpos, kp=..., kd=...)`。
 
 保持不变：`mod.yaml` 的全部内容。
 
@@ -196,6 +202,9 @@ class WaveParams:
 
 class WaveState(ProceduralState[WaveParams]):
     Params = WaveParams
+
+    def gains(self, ctx):
+        return ctx.kp_last, ctx.kd_last
 
     def compute_frame(self, ctx, elapsed):
         qpos = ctx.pos_last.copy()
@@ -263,6 +272,9 @@ class WavePolicy:
 
 class WaveState(PolicyState[WavePolicy]):
     Params = WaveParams
+
+    def gains(self, ctx):
+        return ctx.kp_last, ctx.kd_last
 
     def create_policy(self, ctx):
         return WavePolicy(self.params)
@@ -337,7 +349,7 @@ class WaveState(RobotControlState, EntryFrameProvider, RunningFrameProvider):
     def _calculate(self, ctx, elapsed):
         qpos = ctx.pos_last.copy()
         # 在这里可以读取传感器、做 IK、MPC、滤波或任意业务计算。
-        return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
+        return self._motor_frame(qpos, ctx.kp_last, ctx.kd_last)
 
     def get_entry_frame(self, ctx):
         return self._calculate(ctx, 0.0)
@@ -408,6 +420,9 @@ class WaveState(PolicyState[WaveProfile]):
     def __init__(self, name, state_id, profile):
         super().__init__(name, state_id, profile)
         self.elapsed = 0.0
+
+    def gains(self, ctx):
+        return ctx.kp_last, ctx.kd_last
 
     def reset_policy(self, ctx, profile):
         self.elapsed = 0.0

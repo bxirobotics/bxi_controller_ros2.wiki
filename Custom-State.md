@@ -14,7 +14,7 @@ from bxi_example_py_elf3.mod_api import RobotControlContext, RobotControlState
 
 class HoldState(RobotControlState):
     def on_update(self, ctx: RobotControlContext, dt: float) -> None:
-        ctx.set_motor_target(ctx.joint_nominal_pos, ctx.joint_kp, ctx.joint_kd)
+        ctx.set_motor_target(ctx.pos_last, ctx.kp_last, ctx.kd_last)
 ```
 
 构造函数若没有额外依赖，可以直接继承基类的 `(name, state_id)`。
@@ -25,9 +25,9 @@ class HoldState(RobotControlState):
 
 | 类 | 开发者主要实现 | 基类代为实现 | 适用场景 |
 | --- | --- | --- | --- |
-| `PoseState` | `target_position()` | 固定姿态的 MotorFrame、进入帧、运行帧和 `on_update()` | 保持姿态、零位、单一目标姿态 |
-| `ProceduralState` | `compute_frame(ctx, elapsed)` | 时间重置与累计、无副作用采样和 `on_update()` | 公式轨迹、插值、周期动作 |
-| `PolicyState` | 策略创建、进入位置和推理 | 惰性策略解析、重置、预热、增益和 frame 输出 | 在线策略、带 history 的模型 |
+| `PoseState` | `target_position()`、增益策略 | 固定姿态的 MotorFrame、进入帧、运行帧和 `on_update()` | 保持姿态、零位、单一目标姿态 |
+| `ProceduralState` | `compute_frame(ctx, elapsed)`、增益策略 | 时间重置与累计、无副作用采样和 `on_update()` | 公式轨迹、插值、周期动作 |
+| `PolicyState` | 策略创建、进入位置、推理和必要的增益策略 | 惰性策略解析、重置、预热和 frame 输出 | 在线策略、带 history 的模型 |
 | `MotionReplayState` | 策略资源和结束配置 | 播放游标、预热、暂停、结束返回 | 固定模型动作回放 |
 
 例如，固定姿态可以用最薄的 `PoseState`：
@@ -47,11 +47,16 @@ from bxi_example_py_elf3.mod_api import PoseState
 
 
 class HoldState(PoseState):
+    def gains(self, ctx):
+        return ctx.kp_last, ctx.kd_last
+
     def target_position(self, ctx):
         return ctx.pos_last.copy()
 ```
 
-`PoseState` 的 `on_update()` 内部会调用 `target_position()`，用默认 kp/kd 构造 `MotorFrame`，再调用 `ctx.set_motor_target()`。它还提供稳定的进入帧和运行帧，因此可直接配合需要 `EntryFrameProvider` 或 `RunningFrameProvider` 的 Transition。
+`PoseState` 的 `on_update()` 内部会调用 `target_position()` 和状态自己的 `gains()` 构造 `MotorFrame`，再调用 `ctx.set_motor_target()`。它还提供稳定的进入帧和运行帧，因此可直接配合需要 `EntryFrameProvider` 或 `RunningFrameProvider` 的 Transition。
+
+框架不提供隐藏的全局 kp/kd。上例明确选择沿用上一控制帧的增益，适合从正常受控状态进入；如果允许从零力矩状态进入，上一帧增益可能全为零，状态必须改为提供经过真机验证的自身增益。也可以不覆盖 `gains()`，在 `self.frame(..., kp=..., kd=...)` 中逐帧显式传入。
 
 当需要自行控制生命周期、传感器处理、输出时序或特殊 capability 时，直接继承 `RobotControlState`。从便捷类切换到核心类不要求修改 Mod 清单中的状态名和 routes。
 
@@ -185,9 +190,9 @@ states:
 class HoldState(RobotControlState, EntryFrameProvider):
     def get_entry_frame(self, ctx: RobotControlContext) -> MotorFrame:
         return self._motor_frame(
-            ctx.joint_nominal_pos,
-            ctx.joint_kp,
-            ctx.joint_kd,
+            ctx.pos_last,
+            ctx.kp_last,
+            ctx.kd_last,
         )
 ```
 
@@ -196,7 +201,7 @@ class HoldState(RobotControlState, EntryFrameProvider):
 ```python
 def sample_running_frame(self, ctx, dt, *, advance):
     qpos = self._calculate(ctx, dt, advance=advance)
-    return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
+    return self._motor_frame(qpos, ctx.kp_last, ctx.kd_last)
 ```
 
 `advance=False` 必须是观察操作，不应推进 timestep 或 history。普通 `on_update()` 可用 `_apply_frame()` 发布采样结果。

@@ -88,7 +88,7 @@ def create_mod(ctx):
 class SinWaveState(RobotControlState, EntryFrameProvider):
     def get_entry_frame(self, ctx):
         return self._motor_frame(
-            ctx.joint_nominal_pos, ctx.joint_kp, ctx.joint_kd
+            ctx.pos_last, ctx.kp_last, ctx.kd_last
         )
 ```
 

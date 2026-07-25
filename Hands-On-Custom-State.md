@@ -59,6 +59,9 @@ class SinWaveParams:
 class SinWaveState(ProceduralState[SinWaveParams]):
     Params = SinWaveParams
 
+    def gains(self, ctx):
+        return ctx.kp_last, ctx.kd_last
+
     def compute_frame(self, ctx, elapsed):
         qpos = ctx.pos_last.copy()
         qpos[self.params.joint] += self.params.amplitude * math.sin(
@@ -67,7 +70,7 @@ class SinWaveState(ProceduralState[SinWaveParams]):
         return self.frame(ctx, qpos)
 ```
 
-`ProceduralState` 已经实现进入帧、运行帧、时间重置和正常电机输出。`advance=False` 由基类保证不推进 `elapsed`。
+`ProceduralState` 已经实现进入帧、运行帧、时间重置和正常电机输出。`advance=False` 由基类保证不推进 `elapsed`。这里显式选择沿用上一控制帧的 kp/kd，因此本教程只从正常受控状态进入；如果状态可从零力矩模式进入，必须提供自己的非零安全增益。
 
 ## 3. 写清单
 

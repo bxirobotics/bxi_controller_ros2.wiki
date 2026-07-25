@@ -10,7 +10,7 @@ Transition 描述从状态机收到切换请求到目标状态正式进入之间
 class SinWaveState(RobotControlState, EntryFrameProvider, RunningFrameProvider):
     def get_entry_frame(self, ctx):
         return self._motor_frame(
-            ctx.joint_nominal_pos, ctx.joint_kp, ctx.joint_kd
+            ctx.pos_last, ctx.kp_last, ctx.kd_last
         )
 
     def sample_running_frame(self, ctx, dt, *, advance):
@@ -18,7 +18,7 @@ class SinWaveState(RobotControlState, EntryFrameProvider, RunningFrameProvider):
         qpos = self._calculate_qpos(ctx, next_elapsed)
         if advance:
             self.elapsed = next_elapsed
-        return self._motor_frame(qpos, ctx.joint_kp, ctx.joint_kd)
+        return self._motor_frame(qpos, ctx.kp_last, ctx.kd_last)
 
     def on_update(self, ctx, dt):
         self._apply_frame(
