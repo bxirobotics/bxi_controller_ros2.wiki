@@ -28,7 +28,7 @@ load_mod_runtime()
   -> 发现和排序 Mod
   -> 准备 python_exports
   -> 加载 entrypoint 或各状态的约定 factory
-  -> 注册资源和状态工厂
+  -> 注册资源、状态工厂和显式 Transition 插件
   -> 合成并校验运行配置
 build_robot_states()
   -> 分配稳定 state id
@@ -43,7 +43,7 @@ RemoteEventAdapter(...)
 
 每个清单先校验 schema、id、版本和 API。依赖拓扑排序后，入口模块或 `factory: module:Class` 引用以由 Mod id 确定的私有包名导入，使相对 import 可用并隔离不同 Mod 的模块命名空间。
 
-加载失败会关闭新资源、移除动态模块、恢复过渡插件快照，并撤销 Python exports 和对应的 `sys.path` 修改。
+加载失败会关闭新资源、移除动态模块、恢复过渡插件注册，并撤销 Python exports 和对应的 `sys.path` 修改。
 
 ## 4. 配置合成
 
@@ -55,7 +55,7 @@ RemoteEventAdapter(...)
 - Mod `transition_profiles`
 - `routes` 生成的 `states.*.transitions.on_event`
 
-所有本地名称在这一阶段限定为 `mod-id/local-name`。输入冲突、未使用事件、未知目标、index、profile 和 initial state 都在返回运行时前校验。
+所有本地名称在这一阶段限定为 `mod-id/local-name`。输入冲突、未使用事件、未知目标、priority/index、profile 和 initial state 都在返回运行时前校验。
 
 ## 5. 状态构建
 
@@ -69,7 +69,7 @@ RemoteEventAdapter(...)
 
 ## 6. ResourceManager
 
-注册时只保存 key、owner、Mod 根和 factory。`ResourceHandle.get()` 第一次调用才构造实例，并记录 `context.asset()` 使用的路径。关闭运行时会逆序调用实例的 `close()`。
+注册时只保存 key、owner、Mod 根和 factory。`ResourceHandle.get()` 第一次调用才构造实例；`context.asset()` 负责限定资产必须位于本 Mod 的 `assets/`。关闭运行时会逆序调用实例的 `close()`。
 
 ## 7. 每个控制周期
 
@@ -122,7 +122,11 @@ Mod、资源、动态模块和状态图只在节点启动时构建。启动失�
 
 - 新动作：Mod 状态 + 工厂 + 清单。
 - 新模型：Mod 资源工厂。
-- 新业务过渡：Mod 内 `TransitionPlugin` 子类并由 entrypoint 导入。
+- 新业务过渡：Mod 的 `ModDefinition.transition_plugins` 显式注册。
 - 新通用过渡：核心 `transitions/`。
 - 新设备：`InputDriverBase` 工厂。
 - 新消息适配：`MotionCommandsAdapter`。
+
+## 13. 公共 API 边界
+
+客户 Mod 只导入 `bxi_example_py_elf3.mod_api`。`_runtime` 保存 Mod loader、ResourceManager、状态构建器、状态机和 Transition 注册/编译逻辑。公开生命周期使用 `RobotControlContext` Protocol，不直接绑定 `BxiExample`；旧 `utils` 扩展入口已移除。

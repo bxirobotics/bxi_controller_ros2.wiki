@@ -54,15 +54,18 @@ src/bxi_example_py_elf3/
     com.bxi.ballet/
   bxi_example_py_elf3/
     bxi_example_demo.py
+    mod_api/                          # 面向 Mod 作者的稳定公共 API
+      context.py
+      frame.py
+      state.py
+      states.py
+      resource.py
+      mod.py
+      transition.py
+      geometry.py
+    _runtime/                         # 加载、合成、状态机和注册表内部实现
     inference/
     transitions/                       # 内置过渡类型
-    utils/
-      mod_system.py
-      robot_state_builder.py
-      robot_state_base.py
-      state_library.py                 # 渐进式状态基类和动作回放状态
-      state_machine.py
-      transition_core.py
 ```
 
 ## 运行时对象
@@ -74,6 +77,8 @@ src/bxi_example_py_elf3/
 | `StateBuildContext` | 为状态工厂提供名称、稳定 state id 和强类型参数读取 |
 | `RobotStateMachine` | 处理事件、延迟、过渡、状态生命周期和图导出 |
 | `RemoteEventAdapter` | 把 `MotionCommands` 槽位变化转成 Mod 事件 |
+
+Mod 只能依赖 `mod_api`；控制节点和框架实现依赖 `_runtime`。项目不再提供旧 `utils` 扩展入口，错误的依赖会在开发阶段直接暴露。
 
 ## 命名空间
 
@@ -104,7 +109,7 @@ resource:     com.example.wave/policy
 新增过渡：
 
 - 框架通用过渡放入包内 `transitions/`。
-- 业务专用过渡放在对应 Mod 中，并由 `plugin.py` 导入以触发注册。
+- 业务专用过渡放在对应 Mod 中，并由 `ModDefinition.transition_plugins` 显式注册。
 - profile 可放系统 YAML；Mod 私有 profile 放 `mod.yaml`，会自动加命名空间。
 
 新增输入协议：

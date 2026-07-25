@@ -29,18 +29,12 @@ session = plan.create_session(ctx, source, target)
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING
-
-from bxi_example_py_elf3.utils.transition_core import (
+from bxi_example_py_elf3.mod_api import RobotControlContext
+from bxi_example_py_elf3.mod_api.transition import (
     ConfigReader,
     MotorFrame,
     SingleClassTransition,
 )
-
-if TYPE_CHECKING:
-    from bxi_example_py_elf3.bxi_example_demo import BxiExample
-    from bxi_example_py_elf3.utils.state_machine import StateBehavior
-
 
 class PoseHoldTransition(SingleClassTransition):
     type_name = "com.example.motion.pose_hold"
@@ -59,7 +53,7 @@ class PoseHoldTransition(SingleClassTransition):
     def on_start(self, ctx, from_state, to_state):
         self._frame = MotorFrame.create(ctx.pos_last, ctx.kp_last, ctx.kd_last)
 
-    def apply(self, ctx: BxiExample, dt: float, progress: float):
+    def apply(self, ctx: RobotControlContext, dt: float, progress: float):
         if self._frame is None:
             raise RuntimeError("pose hold has not started")
         ctx.set_motor_target(
@@ -69,13 +63,23 @@ class PoseHoldTransition(SingleClassTransition):
         )
 ```
 
-Mod 的 `plugin.py` 必须导入该模块：
+Mod 的 `plugin.py` 显式注册该类型：
 
 ```python
-from . import pose_hold  # noqa: F401，导入时注册 type_name
+from bxi_example_py_elf3.mod_api import ModDefinition
+from .pose_hold import PoseHoldTransition
+
+
+def create_mod(ctx):
+    return ModDefinition(
+        state_factories={...},
+        transition_plugins={
+            PoseHoldTransition.type_name: PoseHoldTransition,
+        },
+    )
 ```
 
-Mod 加载器会对动态过渡注册做快照；启动加载失败时恢复原注册表，关闭 `ModRuntime` 时移除对应动态类型。
+加载器会校验字典键与 `type_name` 一致、类型名全局唯一，并在启动失败或 Runtime 关闭时清理当前 Mod 的动态类型。仅导入 Transition 类不会注册；必须把它显式加入当前 Mod 的 `transition_plugins`。
 
 ## 配置 profile
 
@@ -138,7 +142,7 @@ sequence
 ## 检查清单
 
 1. `type_name` 全局唯一；业务插件建议包含 Mod id。
-2. Mod entrypoint 已导入插件模块。
+2. Mod entrypoint 已把插件加入 `transition_plugins`。
 3. 配置由 `ConfigReader` 严格读取。
 4. Session 数据只在 `on_start()` 初始化。
 5. 所需状态能力在 `validate_states()` 检查。

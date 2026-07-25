@@ -111,7 +111,7 @@ python3 tools/sanitize_release.py --out /tmp/public_release --self-check
 ```python
 from pathlib import Path
 import yaml
-from bxi_example_py_elf3.utils.mod_system import load_mod_runtime
+from bxi_example_py_elf3._runtime.mod_loader import load_mod_runtime
 
 package = Path("src/bxi_example_py_elf3")
 base = yaml.safe_load((package / "config/elf3_state_machine.yaml").read_text())

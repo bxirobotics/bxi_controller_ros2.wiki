@@ -129,7 +129,7 @@ routes:
 只改 `state.py`：
 
 ```python
-from bxi_example_py_elf3.utils.state_library import PoseState
+from bxi_example_py_elf3.mod_api import PoseState
 
 
 class WaveState(PoseState):
@@ -154,7 +154,7 @@ class WaveState(PoseState):
 ```python
 import math
 
-from bxi_example_py_elf3.utils.state_library import ProceduralState
+from bxi_example_py_elf3.mod_api import ProceduralState
 
 
 class WaveState(ProceduralState):
@@ -181,7 +181,7 @@ class WaveState(ProceduralState):
 from dataclasses import dataclass
 import math
 
-from bxi_example_py_elf3.utils.state_library import ProceduralState
+from bxi_example_py_elf3.mod_api import ProceduralState
 
 
 @dataclass(frozen=True)
@@ -233,7 +233,7 @@ class WaveState(ProceduralState[WaveParams]):
 from dataclasses import dataclass
 import math
 
-from bxi_example_py_elf3.utils.state_library import PolicyState
+from bxi_example_py_elf3.mod_api import PolicyState
 
 
 @dataclass(frozen=True)
@@ -290,7 +290,7 @@ class WaveState(PolicyState[WavePolicy]):
 状态最小形态：
 
 ```python
-from bxi_example_py_elf3.utils.state_library import MotionReplayState
+from bxi_example_py_elf3.mod_api import MotionReplayState
 
 
 class WaveState(MotionReplayState):
@@ -319,8 +319,8 @@ class WaveState(MotionReplayState):
 把 `state.py` 改成：
 
 ```python
-from bxi_example_py_elf3.utils.robot_state_base import RobotControlState
-from bxi_example_py_elf3.utils.transition_core import (
+from bxi_example_py_elf3.mod_api import RobotControlState
+from bxi_example_py_elf3.mod_api.transition import (
     EntryFrameProvider,
     RunningFrameProvider,
 )
@@ -392,7 +392,7 @@ frequency: 0.8
 from dataclasses import dataclass
 import math
 
-from bxi_example_py_elf3.utils.state_library import PolicyState
+from bxi_example_py_elf3.mod_api import PolicyState
 
 
 @dataclass(frozen=True)
@@ -432,7 +432,7 @@ class WaveState(PolicyState[WaveProfile]):
 ```python
 import yaml
 
-from bxi_example_py_elf3.utils.mod_system import (
+from bxi_example_py_elf3.mod_api import (
     ModDefinition,
     ResourceKey,
 )
@@ -496,7 +496,7 @@ states:
 ```python
 from collections.abc import Mapping
 
-from bxi_example_py_elf3.utils.transition_core import (
+from bxi_example_py_elf3.mod_api.transition import (
     ConfigReader,
     MotorFrame,
     SingleClassTransition,
@@ -535,10 +535,16 @@ class PoseGainBlend(SingleClassTransition):
         )
 ```
 
-在 `plugin.py` 顶层导入一次以触发注册：
+在 `plugin.py` 中显式加入 Mod 定义：
 
 ```python
-from . import pose_gain_blend  # noqa: F401
+from .pose_gain_blend import PoseGainBlend
+
+
+return ModDefinition(
+    state_factories={...},
+    transition_plugins={PoseGainBlend.type_name: PoseGainBlend},
+)
 ```
 
 在 `mod.yaml` 增加 profile，并只替换 route 的 transition：

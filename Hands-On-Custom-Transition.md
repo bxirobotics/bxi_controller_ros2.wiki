@@ -13,7 +13,7 @@ mods/com.example.sin_wave/pose_gain_blend.py
 ```python
 from collections.abc import Mapping
 
-from bxi_example_py_elf3.utils.transition_core import (
+from bxi_example_py_elf3.mod_api.transition import (
     ConfigReader,
     MotorFrame,
     SingleClassTransition,
@@ -60,15 +60,27 @@ class PoseGainBlendTransition(SingleClassTransition):
         )
 ```
 
-## 2. 导入注册
+## 2. 显式注册
 
-在 `plugin.py` 顶层添加：
+在 `plugin.py` 导入类，并加入返回的 `ModDefinition`：
 
 ```python
-from . import pose_gain_blend  # noqa: F401
+from bxi_example_py_elf3.mod_api import ModDefinition
+from .pose_gain_blend import PoseGainBlendTransition
+
+
+def create_mod(ctx):
+    return ModDefinition(
+        state_factories={
+            # 保留这个 Mod 原有的状态工厂
+        },
+        transition_plugins={
+            PoseGainBlendTransition.type_name: PoseGainBlendTransition,
+        },
+    )
 ```
 
-无需修改框架注册表。
+注册关系属于当前 Mod，不存在“导入模块时修改全局注册表”的隐式副作用。遗漏 `transition_plugins` 会在加载配置时得到 `unknown transition type`，不会悄悄依赖导入顺序。
 
 ## 3. 目标状态提供进入帧
 
@@ -109,7 +121,8 @@ transition:
 
 修改插件后重启控制节点；启动日志应显示 ModRuntime 构建成功。常见错误：
 
-- `unknown transition type`：`plugin.py` 没导入模块。
+- `unknown transition type`：插件没有加入 `transition_plugins`。
+- `transition key ... does not match`：字典键与类的 `type_name` 不一致。
 - `duplicate transition type`：名称未包含唯一 Mod 命名空间。
 - `unknown fields`：字段未被 reader 消费。
 - `must implement EntryFrameProvider`：某条目标边能力不足。

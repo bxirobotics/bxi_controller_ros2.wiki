@@ -86,7 +86,7 @@ routes:
 - 资源 factory 只解析 Mod 内资产。
 - 两个状态共享的模型只注册一次。
 - 所有清单参数由 `StateBuildContext` 消费。
-- 业务过渡模块由 `plugin.py` 顶层导入。
+- 业务过渡类由 `ModDefinition.transition_plugins` 显式注册。
 - 状态的 ROS 资源在 `on_bind/on_unbind` 对称管理。
 
 ## 安全策略

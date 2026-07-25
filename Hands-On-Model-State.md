@@ -22,8 +22,8 @@ mods/com.example.motion/
 from bxi_example_py_elf3.inference.beyondmimic import (
     DanceMotionPolicyGravityIsaaclab,
 )
-from bxi_example_py_elf3.utils.mod_system import ResourceHandle
-from bxi_example_py_elf3.utils.state_library import MotionReplayState
+from bxi_example_py_elf3.mod_api import ResourceHandle
+from bxi_example_py_elf3.mod_api import MotionReplayState
 
 
 class ExampleMotionState(
@@ -54,7 +54,7 @@ class ExampleMotionState(
 from bxi_example_py_elf3.inference.beyondmimic import (
     DanceMotionPolicyGravityIsaaclab,
 )
-from bxi_example_py_elf3.utils.mod_system import (
+from bxi_example_py_elf3.mod_api import (
     ModDefinition,
     ModLoadContext,
     ResourceKey,

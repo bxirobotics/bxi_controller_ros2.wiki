@@ -9,16 +9,11 @@
 ```python
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-from bxi_example_py_elf3.utils.robot_state_base import RobotControlState
-
-if TYPE_CHECKING:
-    from bxi_example_py_elf3.bxi_example_demo import BxiExample
+from bxi_example_py_elf3.mod_api import RobotControlContext, RobotControlState
 
 
 class HoldState(RobotControlState):
-    def on_update(self, ctx: BxiExample, dt: float) -> None:
+    def on_update(self, ctx: RobotControlContext, dt: float) -> None:
         ctx.set_motor_target(ctx.joint_nominal_pos, ctx.joint_kp, ctx.joint_kd)
 ```
 
@@ -48,7 +43,7 @@ states:
 ```
 
 ```python
-from bxi_example_py_elf3.utils.state_library import PoseState
+from bxi_example_py_elf3.mod_api import PoseState
 
 
 class HoldState(PoseState):
@@ -63,7 +58,7 @@ class HoldState(PoseState):
 ## 显式工厂
 
 ```python
-from bxi_example_py_elf3.utils.mod_system import ModDefinition, ModLoadContext
+from bxi_example_py_elf3.mod_api import ModDefinition, ModLoadContext
 
 from .state import HoldState
 
@@ -131,7 +126,7 @@ routes:
 ```python
 from dataclasses import dataclass
 
-from bxi_example_py_elf3.utils.state_library import PoseState
+from bxi_example_py_elf3.mod_api import PoseState
 
 @dataclass(frozen=True)
 class HoldParams:
@@ -188,7 +183,7 @@ states:
 
 ```python
 class HoldState(RobotControlState, EntryFrameProvider):
-    def get_entry_frame(self, ctx: BxiExample) -> MotorFrame:
+    def get_entry_frame(self, ctx: RobotControlContext) -> MotorFrame:
         return self._motor_frame(
             ctx.joint_nominal_pos,
             ctx.joint_kp,

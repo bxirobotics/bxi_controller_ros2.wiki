@@ -6,7 +6,7 @@
 
 ## 新用户阅读路径
 
-只按下面三步阅读，不需要先通读全部架构文档。
+只按下面四步阅读，不需要先通读全部架构文档。
 
 | 顺序 | 阅读内容 | 完成后能够 |
 | --- | --- | --- |
@@ -38,6 +38,7 @@
 
 | 参考手册 | 适合查询的问题 |
 | --- | --- |
+| [Mod 公共 API](Mod-Public-API) | 客户代码允许导入哪些稳定类和 Protocol |
 | [Mod 系统](Mod-System) | Mod 目录、依赖、命名空间、factory、Resource |
 | [YAML 字段参考](YAML-Reference) | 某个 YAML 字段允许写什么 |
 | [状态机基础配置](State-Machine-Config) | `initial_state`、`mod_paths` 和共享 transition profile |

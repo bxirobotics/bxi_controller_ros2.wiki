@@ -24,6 +24,7 @@
 
 ## 配置参考
 
+- [Mod 公共 API](Mod-Public-API)
 - [Mod 系统](Mod-System)
 - [YAML 字段参考](YAML-Reference)
 - [状态机基础配置](State-Machine-Config)
