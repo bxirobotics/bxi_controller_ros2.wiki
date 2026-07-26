@@ -16,6 +16,10 @@ visibility: protected
 requires: []
 conflicts: []
 python_exports: []
+runtime_requirements:
+  python: []
+  ros: []
+  system: []
 ```
 
 运行时仍正常加载；`visibility` 由发布工具解释。该字段必须显式填写。当前内置保护 Mod 是 `com.bxi.back_flip`、`com.bxi.ballet` 和 `com.bxi.normal_depth`；`com.bxi.forward_flip` 当前是 public。

@@ -44,6 +44,10 @@ visibility: public
 requires: []
 conflicts: []
 python_exports: []
+runtime_requirements:
+  python: []
+  ros: []
+  system: []
 states:
   hold:
     factory: state:HoldState
@@ -103,6 +107,10 @@ requires:
     version: ">=1,<2"
 conflicts: []
 python_exports: []
+runtime_requirements:
+  python: []
+  ros: []
+  system: []
 
 events:
   activate: {slot: btn_10, value: 8}

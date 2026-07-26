@@ -39,6 +39,10 @@ requires:
   - {id: com.bxi.basic_actions, version: ">=1,<2"}
 conflicts: []
 python_exports: []
+runtime_requirements:
+  python: []
+  ros: []
+  system: []
 
 events:
   customer_walk: {slot: btn_10, value: 8}

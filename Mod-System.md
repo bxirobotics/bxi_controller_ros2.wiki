@@ -30,6 +30,10 @@ requires:
   - {id: com.bxi.basic_actions, version: ">=1,<2"}
 conflicts: []
 python_exports: []
+runtime_requirements:
+  python: []
+  ros: []
+  system: []
 
 events:
   activate: {slot: btn_10, value: 8}
@@ -55,7 +59,7 @@ routes:
 
 route 决定状态切换的方向，`transition` 决定切换期间如何生成电机帧。之所以把两者分开，是因为同一对状态可能需要不同的安全切换方式：直接替换不连续的 `qpos/kp/kd` 可能产生突跳，而保持、增益渐变或双状态混合可以分别适配不同动作。
 
-描述 Mod 的 `schema/id/name/version/api/enable/entrypoint/visibility/requires/conflicts/python_exports` 必须全部显式填写。`entrypoint: null` 表示每个状态使用 `factory: module:Class` 的约定式加载；高级插件必须明确写出 `entrypoint: plugin:create_mod`，框架不会根据目录中是否存在 `plugin.py` 猜测入口。简写的 `label/priority/index/group/icon/confirm/confirm_message` 会归一化到内部 `manifest`，完整写法继续兼容。
+描述 Mod 的 `schema/id/name/version/api/enable/entrypoint/visibility/requires/conflicts/python_exports/runtime_requirements` 必须全部显式填写。`entrypoint: null` 表示每个状态使用 `factory: module:Class` 的约定式加载；高级插件必须明确写出 `entrypoint: plugin:create_mod`，框架不会根据目录中是否存在 `plugin.py` 猜测入口。简写的 `label/priority/index/group/icon/confirm/confirm_message` 会归一化到内部 `manifest`，完整写法继续兼容。
 
 跨 Mod 使用基础状态和事件时，应声明依赖：
 
@@ -183,12 +187,15 @@ def create_mod(context: ModLoadContext) -> ModDefinition:
 - `speed_profiles`
 - `transition_profiles`
 - `python_exports`
+- `runtime_requirements`
 
 本地状态、事件和 profile 会自动加 `id/` 前缀。系统级 transition profile（如 `soft_switch`）保持全局名称。
 
 独立后台能力放在 `nodes`，不需要塞进某个状态的 `on_bind()`。`in_process` 节点共享主 Executor；`process` 节点由框架作为子进程启动、监控并有限重启。节点代码和资产仍随整个 Mod 安装、禁用和删除。
 
 `python_exports` 用于把 Mod 内的顶层 Python 包临时加入导入路径。导出的目录必须包含 `__init__.py`，不同 Mod 不得导出同名包。节点关闭 `ModRuntime` 时会移除对应模块和路径。
+
+`runtime_requirements` 声明 Python import、ROS package 和系统动态库依赖。缺失的 Mod 或节点会进入 `unavailable`，检查不会自动安装软件。Mod 自带依赖按固定约定放在 `vendor/python` 和 `vendor/lib`，优先于宿主环境。
 
 ## 依赖和版本
 
@@ -218,7 +225,7 @@ conflicts:
 
 节点启动时会检查：
 
-- 描述头的 11 个字段全部存在、无未知顶层字段，`schema/api` 为 `1`，name、id 和版本合法。
+- 描述头的 12 个字段全部存在、无未知顶层字段，`schema/api` 为 `1`，name、id 和版本合法。
 - `enable` 是布尔值，且启用 Mod 不依赖已禁用 Mod。
 - 同时启用的 Mod 不命中任意一方的 `conflicts` 声明。
 - entrypoint 文件和函数存在，返回 `ModDefinition`。

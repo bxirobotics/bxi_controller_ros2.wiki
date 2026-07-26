@@ -61,7 +61,7 @@ com.bxi.basic_actions/dance
 2. 把状态类移到 `state.py`。
 3. 把模型和动作数据移到 `assets/`。
 4. 创建 `plugin.py`，注册资源并返回状态工厂。
-5. 显式填写 `schema/id/name/version/api/enable/entrypoint/visibility/requires/conflicts/python_exports`；没有内容的列表写 `[]`。
+5. 显式填写 `schema/id/name/version/api/enable/entrypoint/visibility/requires/conflicts/python_exports/runtime_requirements`；没有内容的列表写 `[]`，`runtime_requirements` 的 `python/ros/system` 三类都要显式填写。
 6. 把中央 YAML 的状态、事件和边改写为 `mod.yaml` 的 `states/events/routes/actions`。
 7. 跨包引用改成完整名称并写入 `requires`，不能共存的 Mod 写入 `conflicts`。
 8. 遥控器输出槽位可以保持不变。

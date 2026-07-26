@@ -139,6 +139,7 @@ Transition 是源状态与目标状态之间的切换策略，决定切换期间
 | `requires` | 是 | Mod 依赖及版本约束；没有依赖时写 `[]` |
 | `conflicts` | 是 | 不能同时启用的 Mod id 列表；没有冲突时写 `[]` |
 | `python_exports` | 是 | 暂时导出的顶层 Python 包；没有时写 `[]` |
+| `runtime_requirements` | 是 | Python、ROS 和系统动态库依赖；三类均须显式填写 |
 | `events` | 否 | 遥控槽位到事件的映射 |
 | `speed_profiles` | 否 | Mod 私有速度 profile |
 | `transition_profiles` | 否 | Mod 私有过渡 profile |
@@ -147,7 +148,7 @@ Transition 是源状态与目标状态之间的切换策略，决定切换期间
 | `actions` | 否 | 不切换状态的事件 action |
 | `nodes` | 否 | Mod 内置的 Python ROS 节点 |
 
-描述 Mod 身份和装载行为的以上 11 个字段必须全部显式填写，加载器也会拒绝未知顶层字段。例如约定式公共 Mod 的头部为：
+描述 Mod 身份和装载行为的以上 12 个字段必须全部显式填写，加载器也会拒绝未知顶层字段。例如约定式公共 Mod 的头部为：
 
 ```yaml
 schema: 1
@@ -161,6 +162,10 @@ visibility: public
 requires: []
 conflicts: []
 python_exports: []
+runtime_requirements:
+  python: []
+  ros: []
+  system: []
 ```
 
 ### requires
@@ -189,6 +194,33 @@ python_exports:
 ```
 
 Mod 根目录必须存在 `customer_common/__init__.py`。导出名必须是合法且全局唯一的 Python 包名。
+
+### runtime_requirements
+
+`requires` 只表示 Mod 之间的依赖；Python 模块、ROS 包和系统动态库写入 `runtime_requirements`：
+
+```yaml
+runtime_requirements:
+  python:
+    - import: numpy
+  ros:
+    - package: sensor_msgs
+  system:
+    - library: realsense2
+```
+
+第一版只检查依赖是否存在，不比较版本，也不会自动执行 `pip`、`apt` 或 `rosdep`。检查顺序为当前 Mod 的 `vendor/` 优先、宿主环境其次：
+
+```text
+mods/com.example.camera/
+  vendor/
+    python/
+    lib/
+```
+
+缺少顶层依赖时，整个 Mod 以 `unavailable` 状态发布且不执行其 Python entrypoint。其他不依赖它的 Mod 继续加载；启用的 Mod 若通过 `requires` 强依赖它，框架会用完整依赖链拒绝启动。
+
+构建机应使用非 `--symlink-install` 的发布安装树。把该 `install/` 部署到 ABI 兼容的目标机器后，可以直接将完整 Mod 目录复制到 `share/bxi_example_py_elf3/mods/`，重启进程即可发现，无需在目标机器重新执行 `colcon build`。Mod 专属的纯 Python 包或预编译动态库可以随目录放进 `vendor/`。
 
 ### events
 
@@ -266,6 +298,13 @@ nodes:
     states: [normal_depth]
     manifest:
       label: 深度相机发布器
+    runtime_requirements:
+      python:
+        - import: pyrealsense2
+      ros:
+        - package: sensor_msgs
+      system:
+        - library: realsense2
     params:
       output_topic: /camera/depth/image_36x48
     restart:
@@ -290,9 +329,12 @@ def create_node(context: NodeBuildContext):
 - `lifecycle` 可为 `mod`（默认，Mod 启用期间常驻）或 `state`。
 - `lifecycle: state` 必须给出非空 `states`；框架在目标状态 `on_prepare()` 前启动节点，在过渡取消或离开最后一个关联状态后停止。多个状态共享一个节点时使用引用计数。
 - `manifest.label` 必须是非空字符串；`params` 原样传给 `NodeBuildContext`。
+- 节点级 `runtime_requirements` 可选；依赖缺失时节点状态为 `unavailable`，模块不会被导入，也不会进入重启循环，Mod 的 route、action、state 和其他节点仍可使用。
 - `restart` 控制独立进程异常退出后的有限重启，默认最多 `3` 次、间隔 `1.0` 秒。
 
-节点状态发布在 `state_machine_info.nodes[]`。Mod 生命周期节点启动失败会使框架启动失败并回滚；State 生命周期节点启动失败会取消本次状态切换并保留当前状态。
+节点状态发布在 `state_machine_info.nodes[]`，Mod 状态发布在 `state_machine_info.mods[]`。依赖缺失使用 `unavailable`；依赖满足但节点运行后异常退出使用 `faulted`。Mod 生命周期节点的普通启动异常仍会使框架启动失败并回滚；State 生命周期节点的普通启动异常会取消本次状态切换并保留当前状态。
+
+独立进程会优先使用当前 Mod 的 `vendor/python` 和 `vendor/lib`。`in_process` 也支持 vendor，但框架会显式警告：导入模块和原生符号属于整个控制进程，不能可靠卸载，并可能与其他 Mod 发生版本或符号冲突；需要原生依赖隔离时应优先使用 `execution: process`。
 
 内置 `com.bxi.normal_depth` 使用 `execution: process`、`lifecycle: mod` 提供 Python RealSense 发布节点。它随 Mod 常驻，默认发布 `/camera/depth/image_raw`、`/camera/depth/image_64x36` 和 `/camera/depth/image_36x48`，并保留可选 color、双 IR 和 IMU 输出。
 

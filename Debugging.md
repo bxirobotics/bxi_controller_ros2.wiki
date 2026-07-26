@@ -31,13 +31,13 @@ ros2 topic echo /motion_commands
 ros2 topic echo /simulation/state_machine_info
 ```
 
-硬件前缀时将 `simulation/` 换成 `hardware/`。状态信息 JSON 包含 current、pending、active transition、事件和图快照；action 的显示信息位于 `graph.actions[]`，Mod 节点的 `running/stopped/restarting/faulted` 状态位于顶层 `nodes[]`。
+硬件前缀时将 `simulation/` 换成 `hardware/`。状态信息 JSON 包含 current、pending、active transition、事件和图快照；action 的显示信息位于 `graph.actions[]`，Mod 的 `loaded/unavailable/disabled` 状态位于 `mods[]`，Mod 节点的 `running/stopped/restarting/faulted/unavailable` 状态位于 `nodes[]`。
 
 ## Mod 没有被发现
 
 - `mod.yaml` 是否位于内置 `mods/` 或 `mod_paths` 子树。
 - 安装后的 `share/bxi_example_py_elf3/mods/` 是否包含文件。
-- 11 个描述头字段是否全部显式填写，`schema/api` 是否为 `1`，name、id 和版本是否合法。
+- 12 个描述头字段是否全部显式填写，`runtime_requirements` 是否包含 `python/ros/system`，`schema/api` 是否为 `1`，name、id 和版本是否合法。
 - 是否出现重复 id。
 - 日志是否打印 `Mod <id>@<version>: <root>`。
 
@@ -51,6 +51,8 @@ ros2 topic echo /simulation/state_machine_info
 - `requires missing/version`：依赖缺失或版本不匹配。
 - `dependency cycle`：Mod 依赖形成环。
 - `enabled Mods conflict`：两个已启用 Mod 命中至少一方的 `conflicts` 声明。
+- `missing Python module/ROS package/system library`：`runtime_requirements` 不满足；检查 Mod 自带 `vendor/` 或目标机器运行环境。
+- `status: unavailable`：依赖检查阶段未通过，框架没有导入对应 Mod 或节点模块，也不会消耗重启次数。
 - `unknown params`：清单参数未被 `StateBuildContext` 消费。
 - `missing required param` / `must be ...`：dataclass 参数缺失或 YAML 类型错误。
 
@@ -95,6 +97,7 @@ Transition 负责状态切换期间的电机帧，用来避免源、目标状态
 - Mod、系统 YAML、模型资产和遥控器 YAML 都只在对应节点启动时读取。
 - 修改源码后先重新构建工作区，再重启控制节点或 `remote_controller`。
 - 使用 `--symlink-install` 时 Python 源码可能直接生效，但仍然必须重启进程。
+- 已部署的非 symlink `install/` 可以直接向 `share/bxi_example_py_elf3/mods/` 复制完整 Mod 目录；重启后自动发现，不需要在目标机器重新构建。
 - 启动失败不会进入控制循环；根据首个加载异常修正清单、依赖、模块或资源路径。
 
 ## 发布树失败
@@ -134,3 +137,5 @@ runtime.close()
 - `mod.yaml` 中的 `serial`、stream 尺寸和帧率与硬件能力一致。
 
 节点异常退出后默认最多重启 3 次；达到上限后状态变为 `faulted`。color、IR 和 IMU 默认关闭，需要时在 `nodes.realsense_depth_publisher.params` 中启用。
+
+如果节点一开始就是 `unavailable`，说明依赖检查没有通过，此时不会启动或重启子进程。`pyrealsense2` 和 `realsense2` 可以由目标机器提供，也可以分别放在当前 Mod 的 `vendor/python` 和 `vendor/lib` 中。没有插入相机但依赖均存在时，节点会实际启动后失败，因此状态最终是 `faulted`，而不是 `unavailable`。

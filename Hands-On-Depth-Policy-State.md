@@ -29,6 +29,9 @@ mods/com.bxi.normal_depth/
   assets/
     dagger2.onnx
     normal_depth.onnx
+  vendor/                  # 可选：随 Mod 部署的预编译依赖
+    python/
+    lib/
 ```
 
 这次开发会依次经过四层，每一层都解决一个独立问题：
@@ -62,6 +65,22 @@ RobotControlState：MotorFrame、Transition 和安全退出
 sudo apt install ros-humble-librealsense2
 python3 -m pip install pyrealsense2
 ```
+
+这些依赖不再写入框架顶层 `package.xml`。相机节点在自己的清单下声明运行时依赖：
+
+```yaml
+nodes:
+  realsense_depth_publisher:
+    runtime_requirements:
+      python:
+        - import: pyrealsense2
+      ros:
+        - package: sensor_msgs
+      system:
+        - library: realsense2
+```
+
+加载器先检查当前 Mod 的 `vendor/python`、`vendor/lib`，再检查宿主环境。依赖缺失时只把相机节点标记为 `unavailable`；不会导入发布模块，也不会影响同一 Mod 的深度策略状态继续使用外部 ROS 深度话题。
 
 默认参数来自 `dev_depth` 分支的 `realsense_depth_pub_zlab_origin.launch.py`：深度流为 `480×270@60 Hz`，同时发布 full、`64×36` 和 origin `36×48`；color、双 IR 和 IMU 功能保留但默认关闭。参数集中在 `mod.yaml` 的 `nodes.realsense_depth_publisher.params`。
 
