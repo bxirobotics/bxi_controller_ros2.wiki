@@ -31,25 +31,26 @@ ros2 topic echo /motion_commands
 ros2 topic echo /simulation/state_machine_info
 ```
 
-硬件前缀时将 `simulation/` 换成 `hardware/`。状态信息 JSON 包含 current、pending、active transition、事件和图快照。
+硬件前缀时将 `simulation/` 换成 `hardware/`。状态信息 JSON 包含 current、pending、active transition、事件和图快照；action 的显示信息位于 `graph.actions[]`，Mod 节点的 `running/stopped/restarting/faulted` 状态位于顶层 `nodes[]`。
 
 ## Mod 没有被发现
 
 - `mod.yaml` 是否位于内置 `mods/` 或 `mod_paths` 子树。
 - 安装后的 `share/bxi_example_py_elf3/mods/` 是否包含文件。
-- `schema/api` 若显式填写是否为 `1`，id 和版本是否合法。
+- 11 个描述头字段是否全部显式填写，`schema/api` 是否为 `1`，name、id 和版本是否合法。
 - 是否出现重复 id。
 - 日志是否打印 `Mod <id>@<version>: <root>`。
 
 ## Mod 加载失败
 
-- `needs factory: module:Class`：无 entrypoint/plugin.py 的状态漏写约定 factory。
+- `needs factory: module:Class`：使用 `entrypoint: null` 的状态漏写约定 factory。
 - `factory ... must name a RobotControlState class`：模块、类名或继承关系错误。
 - `entrypoint module does not exist`：entrypoint 与文件名不一致。
 - `entrypoint is not callable`：冒号后的工厂不存在。
 - `state manifest/factory mismatch`：`states` 和 `state_factories` 键不同。
 - `requires missing/version`：依赖缺失或版本不匹配。
 - `dependency cycle`：Mod 依赖形成环。
+- `enabled Mods conflict`：两个已启用 Mod 命中至少一方的 `conflicts` 声明。
 - `unknown params`：清单参数未被 `StateBuildContext` 消费。
 - `missing required param` / `must be ...`：dataclass 参数缺失或 YAML 类型错误。
 

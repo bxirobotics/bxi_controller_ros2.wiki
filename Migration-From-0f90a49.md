@@ -21,7 +21,7 @@ data/mjlab_model/
 | --- | --- |
 | 在中央文件添加 State class | 在 Mod 目录添加状态模块 |
 | 构建器扫描所有 State 子类 | `plugin.py` 返回显式 `state_factories` |
-| 中央 YAML 声明状态和边 | `mod.yaml` 声明 `states/events/routes` |
+| 中央 YAML 声明状态和边 | `mod.yaml` 声明 `states/events/routes/actions` |
 | 模型挂在 `ctx` 动态属性 | `ResourceKey` + `ResourceHandle` |
 | 模型放 `data/*_model` | 模型放所属 Mod 的 `assets/` |
 | 按单个类/模型做发布删除 | `visibility: protected` 删除整个 Mod |
@@ -61,9 +61,10 @@ com.bxi.basic_actions/dance
 2. 把状态类移到 `state.py`。
 3. 把模型和动作数据移到 `assets/`。
 4. 创建 `plugin.py`，注册资源并返回状态工厂。
-5. 把中央 YAML 的状态、事件和边改写为 `mod.yaml` 的 `states/events/routes`。
-6. 跨包引用改成完整名称并写入 `requires`。
-7. 遥控器输出槽位可以保持不变。
+5. 显式填写 `schema/id/name/version/api/enable/entrypoint/visibility/requires/conflicts/python_exports`；没有内容的列表写 `[]`。
+6. 把中央 YAML 的状态、事件和边改写为 `mod.yaml` 的 `states/events/routes/actions`。
+7. 跨包引用改成完整名称并写入 `requires`，不能共存的 Mod 写入 `conflicts`。
+8. 遥控器输出槽位可以保持不变。
 
 完整模板见 [手把手自定义状态](Hands-On-Custom-State) 和 [模型动作 Mod](Hands-On-Model-State)。
 

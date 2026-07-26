@@ -3,7 +3,7 @@
 当前状态图由两部分合成：
 
 1. `config/elf3_state_machine.yaml`：系统级配置。
-2. 每个 Mod 的 `mod.yaml`：状态、事件、速度、私有过渡 profile 和路由。
+2. 每个 Mod 的 `mod.yaml`：状态、事件、速度、私有过渡 profile、路由、action 和可选内置节点。
 
 不要再把 `states` 或 `remote_events` 写进系统 YAML；加载器会用 Mod 贡献重新生成这些字段。
 
@@ -117,10 +117,6 @@ routes:
       duration: 0.8
 
   - from: wave
-    event: toggle_pause
-    action: toggle_pause
-
-  - from: wave
     event: stop
     to: com.bxi.basic_actions/zero_torque
     delay: 0.2
@@ -130,9 +126,26 @@ routes:
 
 - 本地 `from/event/to` 自动限定到当前 Mod。
 - 包含 `/` 的值视为完整名称。
-- 一条 route 至少包含 `to` 或 `action`。
+- 一条 route 必须包含 `to`，不能包含 `action`。
 - `transition` 可为 profile 名、内联对象或 `{profile: ..., 覆盖字段...}`。
-- 同一源状态和同一事件只能有一条 route。
+- 同一源状态和同一事件只能有一条 route 或 action。
+
+## Action
+
+不切换状态的事件处理单独放在 `actions`，不混入 `routes`：
+
+```yaml
+actions:
+  - from: wave
+    event: toggle_pause
+    action: toggle_pause
+    manifest:
+      label: 暂停/继续
+```
+
+`from/event` 的命名空间规则与 route 相同。每条 action 必须包含 `action` 和非空的 `manifest.label`，不能包含 `to/transition/delay`；触发后状态机调用当前状态的 action handler。
+
+状态机信息会在 `graph.actions[]` 发布规范化后的 `from/event/action` 和展开的 manifest，消费端可直接读取 `label` 显示操作名称。
 
 ## Mod 私有过渡 profile
 

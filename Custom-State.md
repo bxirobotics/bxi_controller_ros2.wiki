@@ -33,8 +33,17 @@ class HoldState(RobotControlState):
 例如，固定姿态可以用最薄的 `PoseState`：
 
 ```yaml
+schema: 1
 id: com.example.hold
+name: 保持姿态
 version: 1.0.0
+api: 1
+enable: true
+entrypoint: null
+visibility: public
+requires: []
+conflicts: []
+python_exports: []
 states:
   hold:
     factory: state:HoldState
@@ -83,13 +92,17 @@ def create_mod(context: ModLoadContext) -> ModDefinition:
 ```yaml
 schema: 1
 id: com.example.hold
+name: 保持姿态
 version: 1.0.0
 api: 1
+enable: true
 entrypoint: plugin:create_mod
-
+visibility: public
 requires:
   - id: com.bxi.basic_actions
     version: ">=1,<2"
+conflicts: []
+python_exports: []
 
 events:
   activate: {slot: btn_10, value: 8}
@@ -118,7 +131,7 @@ routes:
 | `on_prepare_cancel(...)` | 准备后的过渡被中断 | 撤销准备副作用 |
 | `on_enter(ctx)` | 成为当前状态后 | 重置播放进度和状态私有变量 |
 | `on_update(ctx, dt)` | 当前状态每个控制周期 | 生成电机输出 |
-| `on_action(ctx, name)` | route 指定 action 时 | 执行动作并返回是否处理 |
+| `on_action(ctx, name)` | `actions` 规则触发时 | 执行动作并返回是否处理 |
 | `on_exit(ctx)` | 成功切出时 | 默认保存上一个状态电机帧 |
 | `on_unbind(ctx)` | 节点关闭 | 释放 `on_bind` 创建的资源 |
 

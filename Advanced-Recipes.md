@@ -50,8 +50,8 @@ routes:
 ```yaml
 events:
   toggle_pause: {slot: btn_9, value: 1}
-routes:
-  - {from: custom, event: toggle_pause, action: toggle_pause}
+actions:
+  - {from: custom, event: toggle_pause, action: toggle_pause, manifest: {label: 暂停/继续}}
 ```
 
 状态的 `on_action()` 返回 true 表示已处理。
@@ -89,9 +89,15 @@ transition_profiles:
 ```yaml
 schema: 1
 id: com.example.shared_policy
+name: 共享策略资源
 version: 1.0.0
 api: 1
+enable: true
 entrypoint: plugin:create_mod
+visibility: public
+requires: []
+conflicts: []
+python_exports: []
 states: {}
 ```
 
@@ -134,7 +140,7 @@ visibility: protected
 1. 所有跨 Mod 引用都有 `requires`。
 2. 资源路径均在所属 `assets/`。
 3. 参数由 `StateBuildContext` 强类型消费。
-4. action 有 handler，事件至少有一条 route。
+4. action 有 handler，事件至少有一条 route 或 action。
 5. `running_blend` 的 `advance` 语义正确。
 6. `on_bind/on_unbind` 和资源 `close()` 对称。
 7. 修改 Mod 后重启节点，验证成功加载以及错误配置能在启动阶段明确失败。

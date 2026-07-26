@@ -95,11 +95,16 @@ def create_mod(context: ModLoadContext) -> ModDefinition:
 ```yaml
 schema: 1
 id: com.example.motion
+name: 模型动作
 version: 1.0.0
 api: 1
+enable: true
 entrypoint: plugin:create_mod
+visibility: public
 requires:
   - {id: com.bxi.basic_actions, version: ">=1,<2"}
+conflicts: []
+python_exports: []
 
 events:
   activate: {slot: btn_10, value: 8}
@@ -118,8 +123,10 @@ states:
 routes:
   - {from: com.bxi.basic_actions/normal, event: activate, to: motion, transition: soft_switch}
   - {from: motion, event: com.bxi.basic_actions/normal, to: com.bxi.basic_actions/normal, transition: dual_running_blend}
-  - {from: motion, event: toggle_pause, action: toggle_pause}
   - {from: motion, event: com.bxi.basic_actions/zero_torque, to: com.bxi.basic_actions/zero_torque}
+
+actions:
+  - {from: motion, event: toggle_pause, action: toggle_pause, manifest: {label: 暂停/继续}}
 ```
 
 Transition 是两个状态之间的临时控制过程：状态图已经决定要从哪里切到哪里，Transition 再决定切换期间怎样生成 `qpos/kp/kd`。模型第一帧和当前电机帧可能差异很大，因此通常需要保持、增益渐变或双状态混合，避免直接换帧造成突跳。上例进入前使用短暂保持，返回 normal 时混合动作模型与行走模型的运行帧。

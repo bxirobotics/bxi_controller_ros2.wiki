@@ -18,8 +18,18 @@ com.example.wave/
 ## 最小清单
 
 ```yaml
+schema: 1
 id: com.example.wave
+name: 挥手示例
 version: 1.0.0
+api: 1
+enable: true
+entrypoint: null
+visibility: public
+requires:
+  - {id: com.bxi.basic_actions, version: ">=1,<2"}
+conflicts: []
+python_exports: []
 
 events:
   activate: {slot: btn_10, value: 8}
@@ -45,7 +55,7 @@ routes:
 
 route 决定状态切换的方向，`transition` 决定切换期间如何生成电机帧。之所以把两者分开，是因为同一对状态可能需要不同的安全切换方式：直接替换不连续的 `qpos/kp/kd` 可能产生突跳，而保持、增益渐变或双状态混合可以分别适配不同动作。
 
-`schema/api` 缺省为 `1`。没有 `entrypoint` 时，每个状态用 `factory: module:Class`；如果目录已有 `plugin.py`，则缺省入口为 `plugin:create_mod`。简写的 `label/priority/index/group/icon/confirm/confirm_message` 会归一化到内部 `manifest`，完整写法继续兼容。
+描述 Mod 的 `schema/id/name/version/api/enable/entrypoint/visibility/requires/conflicts/python_exports` 必须全部显式填写。`entrypoint: null` 表示每个状态使用 `factory: module:Class` 的约定式加载；高级插件必须明确写出 `entrypoint: plugin:create_mod`，框架不会根据目录中是否存在 `plugin.py` 猜测入口。简写的 `label/priority/index/group/icon/confirm/confirm_message` 会归一化到内部 `manifest`，完整写法继续兼容。
 
 跨 Mod 使用基础状态和事件时，应声明依赖：
 
@@ -57,21 +67,15 @@ requires:
 
 ## 启用和禁用
 
-Mod 默认启用。要临时关闭整个 Mod，在 `mod.yaml` 顶层设置：
+要临时关闭整个 Mod，把显式的 `enable` 改为 `false`：
 
 ```yaml
-id: com.example.wave
-version: 1.0.0
 enable: false
 ```
 
-`enable` 只能是 YAML 布尔值 `true/false`，不能写成字符串。省略该字段等价于：
+`enable` 只能是 YAML 布尔值 `true/false`，不能写成字符串，也不能省略。
 
-```yaml
-enable: true
-```
-
-禁用后，该 Mod 的状态、事件、routes、资源、Transition 和 Python exports 都不会进入运行时。启用的 Mod 如果依赖已禁用 Mod，加载器会明确报错。修改 `enable` 后需要重启控制节点。
+禁用后，该 Mod 的状态、事件、routes、actions、nodes、资源、Transition 和 Python exports 都不会进入运行时。启用的 Mod 如果依赖已禁用 Mod，加载器会明确报错。修改 `enable` 后需要重启控制节点。
 
 启动日志会分别列出已启用和已禁用的 Mod。
 
@@ -174,11 +178,15 @@ def create_mod(context: ModLoadContext) -> ModDefinition:
 - `states`
 - `events`
 - `routes`
+- `actions`
+- `nodes`
 - `speed_profiles`
 - `transition_profiles`
 - `python_exports`
 
 本地状态、事件和 profile 会自动加 `id/` 前缀。系统级 transition profile（如 `soft_switch`）保持全局名称。
+
+独立后台能力放在 `nodes`，不需要塞进某个状态的 `on_bind()`。`in_process` 节点共享主 Executor；`process` 节点由框架作为子进程启动、监控并有限重启。节点代码和资产仍随整个 Mod 安装、禁用和删除。
 
 `python_exports` 用于把 Mod 内的顶层 Python 包临时加入导入路径。导出的目录必须包含 `__init__.py`，不同 Mod 不得导出同名包。节点关闭 `ModRuntime` 时会移除对应模块和路径。
 
@@ -195,19 +203,33 @@ requires:
 
 版本必须是数字点格式。加载器进行拓扑排序，并拒绝缺失依赖、版本不匹配和依赖环。
 
+## Mod 冲突
+
+`conflicts` 是显式的 Mod id 列表，没有冲突时也要写空列表：
+
+```yaml
+conflicts:
+  - com.example.legacy_wave
+```
+
+声明是单向书写、双向生效的：只要任意一方声明冲突，双方同时启用就会在加载任何 Mod 代码前报错。冲突对象未安装或处于禁用状态时不影响当前 Mod；Mod 不能与自身冲突。
+
 ## 校验规则
 
 节点启动时会检查：
 
-- `schema/api` 缺省或显式值为 `1`、合法且唯一的 Mod id。
+- 描述头的 11 个字段全部存在、无未知顶层字段，`schema/api` 为 `1`，name、id 和版本合法。
 - `enable` 是布尔值，且启用 Mod 不依赖已禁用 Mod。
+- 同时启用的 Mod 不命中任意一方的 `conflicts` 声明。
 - entrypoint 文件和函数存在，返回 `ModDefinition`。
 - 依赖完整且版本匹配。
 - 清单状态与工厂一一对应。
 - 本地名称、资源键、事件槽位和字段类型合法。
-- route 的源、事件和目标存在，同一状态同一事件没有重复边。
+- route 的源、事件和目标存在，action 的源和事件存在且包含非空的 `manifest.label`；两者字段不混用。
+- node entrypoint 可调用，execution/lifecycle 合法，State 生命周期引用的状态存在。
+- 同一状态同一事件没有重复的 route/action。
 - 同一状态下不会有可同时触发的遥控输入冲突。
-- 所有事件至少被一条 route 使用。
+- 所有事件至少被一条 route 或 action 使用。
 - 初始状态存在，speed profile 引用有效。
 
 普通状态只需配置整数 `manifest.priority`，数值越大越靠前；没有配置时默认为 `0`。加载器按 priority 降序排列，同一 priority 再按完整状态名升序排列，从 `0` 开始生成唯一的 UI index，因此 Mod 的发现顺序不会影响界面顺序。

@@ -128,20 +128,40 @@ Transition 是源状态与目标状态之间的切换策略，决定切换期间
 
 | 字段 | 必需 | 含义 |
 | --- | --- | --- |
-| `schema` | 否 | 当前固定为 `1`，省略时默认为 `1` |
+| `schema` | 是 | 当前固定为 `1` |
 | `id` | 是 | 全局唯一、带命名空间的 Mod id |
+| `name` | 是 | 面向用户的非空 Mod 名称 |
 | `version` | 是 | 数字点版本，如 `1.0.0` |
-| `api` | 否 | 当前固定为 `1`，省略时默认为 `1` |
-| `enable` | 否 | 是否启用此 Mod；省略时默认为 `true` |
-| `entrypoint` | 否 | 高级插件的 `module:function`；存在 `plugin.py` 时默认 `plugin:create_mod` |
-| `visibility` | 否 | `public`（默认）或发布工具识别的 `protected` |
-| `requires` | 否 | Mod 依赖及版本约束 |
-| `python_exports` | 否 | 暂时导出的顶层 Python 包 |
+| `api` | 是 | 当前固定为 `1` |
+| `enable` | 是 | 是否启用此 Mod，必须是布尔值 |
+| `entrypoint` | 是 | 高级插件的 `module:function`；约定式加载显式写 `null` |
+| `visibility` | 是 | `public` 或发布工具识别的 `protected` |
+| `requires` | 是 | Mod 依赖及版本约束；没有依赖时写 `[]` |
+| `conflicts` | 是 | 不能同时启用的 Mod id 列表；没有冲突时写 `[]` |
+| `python_exports` | 是 | 暂时导出的顶层 Python 包；没有时写 `[]` |
 | `events` | 否 | 遥控槽位到事件的映射 |
 | `speed_profiles` | 否 | Mod 私有速度 profile |
 | `transition_profiles` | 否 | Mod 私有过渡 profile |
 | `states` | 否 | 本地状态声明；资源 Mod 可省略或使用 `{}` |
-| `routes` | 否 | 状态图边和 action |
+| `routes` | 否 | 状态图中的状态切换边 |
+| `actions` | 否 | 不切换状态的事件 action |
+| `nodes` | 否 | Mod 内置的 Python ROS 节点 |
+
+描述 Mod 身份和装载行为的以上 11 个字段必须全部显式填写，加载器也会拒绝未知顶层字段。例如约定式公共 Mod 的头部为：
+
+```yaml
+schema: 1
+id: com.example.wave
+name: 挥手示例
+version: 1.0.0
+api: 1
+enable: true
+entrypoint: null
+visibility: public
+requires: []
+conflicts: []
+python_exports: []
+```
 
 ### requires
 
@@ -151,6 +171,15 @@ requires:
   - id: com.bxi.basic_actions
     version: ">=1,<2"
 ```
+
+### conflicts
+
+```yaml
+conflicts:
+  - com.example.legacy_wave
+```
+
+冲突声明只需由一方给出；如果两个 Mod 都处于启用状态，加载器会在执行任何 Mod 代码前拒绝启动。未安装或已禁用的冲突对象不影响加载。Mod 不能声明与自身冲突。
 
 ### python_exports
 
@@ -169,7 +198,7 @@ events:
   any_change: {slot: btn_9}
 ```
 
-`slot` 必须是合法标识符，`value` 若存在必须是整数。事件必须至少被一条 route 使用。
+`slot` 必须是合法标识符，`value` 若存在必须是整数。事件必须至少被一条 route 或 action 使用。
 
 ### states
 
@@ -189,7 +218,7 @@ states:
       amplitude: 0.4
 ```
 
-`factory: module:Class` 用于没有 entrypoint 的约定加载。状态 `id` 是可选 int32。`priority` 是界面顺序优先级，必须是整数，数值越大越靠前，默认 `0`；相同 priority 按完整状态名升序排列。加载器据此自动生成非负、唯一的 `manifest.index`。
+`factory: module:Class` 用于 `entrypoint: null` 的约定加载。状态 `id` 是可选 int32。`priority` 是界面顺序优先级，必须是整数，数值越大越靠前，默认 `0`；相同 priority 按完整状态名升序排列。加载器据此自动生成非负、唯一的 `manifest.index`。
 
 `index` 仍可作为高级固定位置选项显式配置；两个显式 index 重复会报错退出。`label/priority/index/group/icon/confirm/confirm_message` 均可直接写，也可放在 `manifest` 中，但不能同时给出冲突值。`params` 的类型和允许字段由类的 dataclass `Params` 或显式插件工厂决定。
 
@@ -203,17 +232,67 @@ routes:
     transition: soft_switch
 
   - from: wave
-    event: toggle_pause
-    action: toggle_pause
-
-  - from: wave
     event: stop
     to: com.bxi.basic_actions/zero_torque
     transition: {profile: safe_exit, duration: 0.5}
     delay: 0.2
 ```
 
-字段：`from`、`event`、`to`、`action`、`transition`、`delay`。`to/action` 至少存在一个。
+字段：`from`、`event`、`to`、`transition`、`delay`。每条 route 都必须包含 `to`，不能包含 `action`。
+
+### actions
+
+```yaml
+actions:
+  - from: wave
+    event: toggle_pause
+    action: toggle_pause
+    manifest:
+      label: 暂停/继续
+```
+
+字段：`from`、`event`、`action`、`manifest`。`manifest.label` 是必需的非空字符串；action 只调用当前状态的 action handler，不发生状态切换，也不能配置 `to/transition/delay`。
+
+加载器会规范化 `from/event`，并把 action 元数据发布到 `state_machine_info.graph.actions[]`。与状态快照相同，`manifest` 字段会在发布对象中展开，例如上例发布为 `{from: ..., event: ..., action: toggle_pause, label: 暂停/继续}`。
+
+### nodes
+
+```yaml
+nodes:
+  depth_camera:
+    entrypoint: camera_node:create_node
+    execution: process
+    lifecycle: state
+    states: [normal_depth]
+    manifest:
+      label: 深度相机发布器
+    params:
+      output_topic: /camera/depth/image_36x48
+    restart:
+      max_attempts: 3
+      delay: 1.0
+```
+
+`entrypoint` 必须指向 Mod 目录中的 Python `module:function`。工厂接收公共 API `NodeBuildContext` 并返回 `rclpy.node.Node`：
+
+```python
+from bxi_example_py_elf3.mod_api import NodeBuildContext
+
+
+def create_node(context: NodeBuildContext):
+    return DepthCameraNode(
+        context.node_name,
+        output_topic=str(context.params["output_topic"]),
+    )
+```
+
+- `execution` 可为 `in_process`（默认，加入控制器的 `MultiThreadedExecutor`）或 `process`（独立 Python 子进程）。
+- `lifecycle` 可为 `mod`（默认，Mod 启用期间常驻）或 `state`。
+- `lifecycle: state` 必须给出非空 `states`；框架在目标状态 `on_prepare()` 前启动节点，在过渡取消或离开最后一个关联状态后停止。多个状态共享一个节点时使用引用计数。
+- `manifest.label` 必须是非空字符串；`params` 原样传给 `NodeBuildContext`。
+- `restart` 控制独立进程异常退出后的有限重启，默认最多 `3` 次、间隔 `1.0` 秒。
+
+节点状态发布在 `state_machine_info.nodes[]`。Mod 生命周期节点启动失败会使框架启动失败并回滚；State 生命周期节点启动失败会取消本次状态切换并保留当前状态。
 
 ### speed_profiles
 
@@ -233,7 +312,7 @@ speed_profiles:
 
 ## 4. 名称限定规则
 
-- 不含 `/` 的 state、event、speed profile 和 Mod transition profile 名称属于当前 Mod。
+- 不含 `/` 的 state、event、node state reference、speed profile 和 Mod transition profile 名称属于当前 Mod。
 - 包含 `/` 的值视为完整名称。
 - 资源键始终必须显式写完整命名空间。
 - 跨 Mod 引用应同时出现在 `requires` 中。

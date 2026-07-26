@@ -29,11 +29,16 @@ mod_paths:
 ```yaml
 schema: 1
 id: com.customer.motion_pack
+name: 客户动作包
 version: 1.2.0
 api: 1
+enable: true
 entrypoint: plugin:create_mod
+visibility: public
 requires:
   - {id: com.bxi.basic_actions, version: ">=1,<2"}
+conflicts: []
+python_exports: []
 
 events:
   customer_walk: {slot: btn_10, value: 8}
@@ -75,8 +80,10 @@ routes:
   - {from: com.bxi.basic_actions/normal, event: customer_gesture, to: customer_gesture, transition: safe_entry}
   - {from: customer_walk, event: com.bxi.basic_actions/normal, to: com.bxi.basic_actions/normal, transition: dual_running_blend}
   - {from: customer_gesture, event: com.bxi.basic_actions/normal, to: com.bxi.basic_actions/normal, transition: dual_running_blend}
-  - {from: customer_gesture, event: toggle_pause, action: toggle_pause}
   - {from: customer_gesture, event: com.bxi.basic_actions/zero_torque, to: com.bxi.basic_actions/zero_torque}
+
+actions:
+  - {from: customer_gesture, event: toggle_pause, action: toggle_pause, manifest: {label: 暂停/继续}}
 ```
 
 这里把 route 和 Transition 分开规划：route 决定事件触发后的目标状态，Transition 负责切换期间的电机帧。模型之间的 `qpos/kp/kd` 可能不连续，所以进入时逐步建立目标控制力，返回行走时混合两边的运行输出，避免直接换帧产生突跳。

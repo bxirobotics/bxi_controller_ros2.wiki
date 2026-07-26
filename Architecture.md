@@ -34,9 +34,10 @@ elf3_state_machine.yaml（系统配置）
   -> 发现 mod.yaml
   -> 校验依赖并排序
   -> 加载 entrypoint
-  -> 注册惰性资源和状态工厂
-  -> 合成 states/events/routes/profiles
+  -> 注册惰性资源、状态工厂和 Python 节点
+  -> 合成 states/events/routes/actions/nodes/profiles
   -> 构建 RobotStateMachine
+  -> 按 Mod/State 生命周期管理节点
 ```
 
 ## 文件分层
@@ -110,7 +111,7 @@ resource:     com.example.wave/policy
 新增动作：
 
 - 新建或扩展一个 Mod。
-- 在 `mod.yaml` 声明状态、事件和路由。
+- 在 `mod.yaml` 声明状态、事件、路由和 action。
 - 简单状态用 `factory: module:Class`；需要资源和扩展注册时再由 `plugin.py` 返回工厂。
 - 模型放进该 Mod 的 `assets/` 并注册资源。
 - 在遥控器 YAML 中输出清单所使用的 `btn_N=value`。

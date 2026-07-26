@@ -87,11 +87,18 @@ source install/setup.bash
 手工创建 `~/bxi_mods/com.example.wave/mod.yaml`：
 
 ```yaml
+schema: 1
 id: com.example.wave
+name: 挥手示例
 version: 1.0.0
-
+api: 1
+enable: true
+entrypoint: null
+visibility: public
 requires:
   - {id: com.bxi.basic_actions, version: ">=1,<2"}
+conflicts: []
+python_exports: []
 
 events:
   activate: {slot: btn_10, value: 8}
@@ -120,7 +127,7 @@ routes:
     to: com.bxi.basic_actions/zero_torque
 ```
 
-`schema` 和 `api` 省略时默认为 `1`。`factory: state:WaveState` 表示加载同目录的 `state.py` 中的 `WaveState`；这种简单 Mod 不需要 `plugin.py`。
+`factory: state:WaveState` 表示加载同目录 `state.py` 中的 `WaveState`；这种简单 Mod 使用显式的 `entrypoint: null`，不需要 `plugin.py`。描述 Mod 的头部字段即使为空也不能省略。
 
 ## 1. PoseState：只描述目标姿态
 
@@ -636,6 +643,8 @@ def on_unbind(self, ctx):
 保持不变：Mod ID、状态名、routes、Resource 和 Transition。
 
 停在本级：需要外部感知、业务服务或低频任务，但输入协议仍是现有键盘/手柄/CRSF。
+
+如果 ROS 实体本身是可独立运行的后台能力，例如相机发布器、感知预处理或 Mod 专属服务，应优先声明为 `mod.yaml` 顶层 `nodes`。它可以选择与控制器同进程，也可以隔离在 Python 子进程；还可以随整个 Mod 常驻，或在一组状态准备前启动。只有明确属于单个状态对象的轻量订阅、service 或 timer 才放在 `on_bind/on_unbind`。
 
 ## 9. 自定义输入 Driver：接入一种全新设备或协议
 

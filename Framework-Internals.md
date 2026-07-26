@@ -53,7 +53,8 @@ RobotControlFramework
 - `remote_events`
 - `speed_profiles`
 - Mod `transition_profiles`
-- `routes` 生成的 `states.*.transitions.on_event`
+- `routes/actions` 生成的 `states.*.transitions.on_event`
+- `nodes` 生成的 Python 节点规格
 
 所有本地名称在这一阶段限定为 `mod-id/local-name`。输入冲突、未使用事件、未知目标、priority/index、profile 和 initial state 都在返回运行时前校验。
 
@@ -108,13 +109,15 @@ target.on_enter(ctx)
 
 ## 9. action
 
-route 只有 `action` 时不切状态。状态机先查全局 handler，再调用当前状态的 `on_action(ctx, name)`；都未处理会报错。
+`mod.yaml` 顶层 `actions` 生成只含 `action` 的事件规则，不切换状态。每条 action 必须声明非空的 `manifest.label`。状态机先查全局 handler，再调用当前状态的 `on_action(ctx, name)`；都未处理会报错。
 
 ## 10. 图验证和状态信息
 
 状态机验证未知目标、未声明事件、过渡能力、不可达状态和无出边状态。DOT/Mermaid 导出来自同一合成配置。
 
-状态信息话题包含当前状态、pending/active transition、本周期事件以及 states、profiles 和 remote events 快照。
+状态信息话题包含当前状态、pending/active transition、本周期事件以及 states、actions、profiles 和 remote events 快照。`graph.actions[]` 中的 manifest 会像 state manifest 一样展开，`label` 可直接用于界面显示。
+
+Mod 节点状态位于顶层 `nodes[]`。进程内节点加入主 `MultiThreadedExecutor`；独立进程节点由 runner 加载同一个 Mod entrypoint。State 生命周期节点在目标状态准备前启动，过渡取消时回收，切换完成后释放源状态不再需要的节点。
 
 ## 11. 固定运行时
 
@@ -125,6 +128,7 @@ Mod、资源、动态模块和状态图只在节点启动时构建。启动失�
 - 新动作：Mod 状态 + 工厂 + 清单。
 - 新模型：Mod 资源工厂。
 - 新业务过渡：Mod 的 `ModDefinition.transition_plugins` 显式注册。
+- 新后台 ROS 节点：Mod `nodes` + Python `NodeBuildContext` 工厂。
 - 新通用过渡：核心 `transitions/`。
 - 新设备：`InputDriverBase` 工厂。
 - 新消息适配：`MotionCommandsAdapter`。
