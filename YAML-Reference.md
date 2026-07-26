@@ -294,6 +294,8 @@ def create_node(context: NodeBuildContext):
 
 节点状态发布在 `state_machine_info.nodes[]`。Mod 生命周期节点启动失败会使框架启动失败并回滚；State 生命周期节点启动失败会取消本次状态切换并保留当前状态。
 
+内置 `com.bxi.normal_depth` 使用 `execution: process`、`lifecycle: mod` 提供 Python RealSense 发布节点。它随 Mod 常驻，默认发布 `/camera/depth/image_raw`、`/camera/depth/image_64x36` 和 `/camera/depth/image_36x48`，并保留可选 color、双 IR 和 IMU 输出。
+
 ### speed_profiles
 
 ```yaml

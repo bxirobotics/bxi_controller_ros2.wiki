@@ -1,8 +1,8 @@
 # 深度感知行走 Mod 开发实录
 
-本文完整记录一个多模态控制状态从需求拆解到可运行 Mod 的开发过程。最终状态同时读取机器人本体观测和外部节点发布的深度图，运行 ONNX 策略，并在深度数据中断时主动退回普通行走。
+本文完整记录一个多模态控制状态从需求拆解到可运行 Mod 的开发过程。最终 Mod 内置独立 Python RealSense 发布节点；控制状态同时读取机器人本体观测和标准深度图，运行 ONNX 策略，并在深度数据中断时主动退回普通行走。
 
-> **本文重点：** Mod 不负责连接或驱动某一种相机。任何 ROS 2 节点只要满足本文定义的 `sensor_msgs/Image` 契约，都可以成为深度数据源。
+> **本文重点：** 相机 SDK 只存在于 Mod 内置节点，不进入控制状态和 50 Hz 控制进程。状态仍只依赖 `sensor_msgs/Image` 契约，因此发布端可以独立替换和测试。
 
 ## 完成后的能力
 
@@ -12,6 +12,7 @@
 | 外部输入 | ROS 2 `sensor_msgs/msg/Image` 订阅 |
 | 推理输入 | 机器人本体观测 + 深度图历史 |
 | 模型管理 | 两个惰性 `ResourceHandle`，按所选模式只加载一个 |
+| 内置节点 | Python `pyrealsense2`，独立进程，随 Mod 常驻 |
 | 模式 | `origin_camera`（默认）和 `depth_walk` |
 | 安全措施 | 姿态保护、输入校验、深度超时回退 |
 | 工程措施 | 回调线程同步、输入节流、资源对称释放 |
@@ -22,6 +23,7 @@
 mods/com.bxi.normal_depth/
   mod.yaml
   plugin.py
+  realsense_depth_node.py
   state.py
   amp_depth.py
   assets/
@@ -32,7 +34,7 @@ mods/com.bxi.normal_depth/
 这次开发会依次经过四层，每一层都解决一个独立问题：
 
 ```text
-外部深度节点
+RealSenseDepthPublisher（Mod 内置独立进程）
     ↓ sensor_msgs/Image
 NormalDepthState：订阅、校验、超时和生命周期
     ↓ float32 深度矩阵 + 机器人状态
@@ -43,18 +45,27 @@ RobotControlState：MotorFrame、Transition 和安全退出
 
 ## 第 1 步：先划清系统边界
 
-最初的需求只是“让行走策略看到深度图”。第一反应可能是在状态里直接打开 RealSense，但这样会把设备 SDK、相机型号、滤波算法和机器人控制周期绑在一起，设备生命周期也会侵入状态实现，仿真时难以替换输入。
+最初的需求只是“让行走策略看到深度图”。如果在状态里直接打开 RealSense，会把设备 SDK、相机型号、滤波算法和机器人控制周期绑在一起，设备生命周期也会侵入状态实现。
 
 因此我们先确定边界：
 
-- 外部节点负责采集、仿真或回放深度图。
-- 外部节点负责把图像裁剪、缩放到策略所需视场。
-- Mod 只订阅标准 ROS 消息，不知道发布端使用什么相机或语言。
-- Mod 负责消息校验、单位转换、策略节流和失联回退。
+- Mod 内置节点负责 RealSense 采集、滤波以及策略视场的裁剪和缩放。
+- 内置节点使用 `execution: process` 和 `lifecycle: mod`，随 Mod 常驻但不进入控制进程。
+- 状态只订阅标准 ROS 消息，不知道发布端使用什么相机或语言。
+- 控制状态负责消息校验、单位转换、策略节流和失联回退。
 
-这意味着发布端可以是 RealSense 节点、Gazebo/MuJoCo 桥接节点、录包回放节点，甚至测试程序。只要话题契约一致，状态代码不需要修改。
+这意味着默认发布端是同一 Mod 的 RealSense 子进程，但状态仍可由 Gazebo/MuJoCo 桥接、录包回放或测试程序驱动；只要话题契约一致，状态代码不需要修改。
 
-## 第 2 步：写下外部话题契约
+内置节点需要 Python RealSense 绑定：
+
+```bash
+sudo apt install ros-humble-librealsense2
+python3 -m pip install pyrealsense2
+```
+
+默认参数来自 `dev_depth` 分支的 `realsense_depth_pub_zlab_origin.launch.py`：深度流为 `480×270@60 Hz`，同时发布 full、`64×36` 和 origin `36×48`；color、双 IR 和 IMU 功能保留但默认关闭。参数集中在 `mod.yaml` 的 `nodes.realsense_depth_publisher.params`。
+
+## 第 2 步：写下节点与状态之间的话题契约
 
 在写订阅代码前，先把两个模型真正需要的输入列出来：
 

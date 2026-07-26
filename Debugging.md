@@ -123,3 +123,14 @@ runtime.close()
 ```
 
 当前默认树应发现 5 个 Mod 和 15 个状态。
+
+## RealSense 内置节点反复重启
+
+`com.bxi.normal_depth` 的相机节点运行在独立 Python 子进程中。检查 `state_machine_info.nodes[]` 中的 `status/restart_attempts/error`，并确认：
+
+- `python3 -c "import pyrealsense2"` 能成功执行。
+- RealSense 设备可见，配置支持 `480×270@60 Hz` 的 Z16 深度流。
+- 没有另一个进程占用同一序列号的设备。
+- `mod.yaml` 中的 `serial`、stream 尺寸和帧率与硬件能力一致。
+
+节点异常退出后默认最多重启 3 次；达到上限后状态变为 `faulted`。color、IR 和 IMU 默认关闭，需要时在 `nodes.realsense_depth_publisher.params` 中启用。
