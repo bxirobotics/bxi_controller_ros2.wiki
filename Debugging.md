@@ -138,4 +138,14 @@ runtime.close()
 
 节点异常退出后默认最多重启 3 次；达到上限后状态变为 `faulted`。color、IR 和 IMU 默认关闭，需要时在 `nodes.realsense_depth_publisher.params` 中启用。
 
-如果节点一开始就是 `unavailable`，说明依赖检查没有通过，此时不会启动或重启子进程。`pyrealsense2` 和 `realsense2` 可以由目标机器提供，也可以分别放在当前 Mod 的 `vendor/python` 和 `vendor/lib` 中。没有插入相机但依赖均存在时，节点会实际启动后失败，因此状态最终是 `faulted`，而不是 `unavailable`。
+如果节点一开始就是 `unavailable`，说明依赖检查没有通过，此时不会启动或重启子进程。`com.bxi.normal_depth` 默认自带 Linux x86_64 + CPython 3.10 的 `pyrealsense2` 和 `realsense2`；框架会优先使用它们，目标机器安装版本只作为回退。没有插入相机但依赖均存在时，节点会实际启动后失败，因此状态最终是 `faulted`，而不是 `unavailable`。
+
+确认实际加载位置：
+
+```bash
+PYTHONNOUSERSITE=1 \
+PYTHONPATH=install/share/bxi_example_py_elf3/mods/com.bxi.normal_depth/vendor/python \
+python3 -S -c 'from pyrealsense2 import pyrealsense2 as p; print(p.__file__)'
+```
+
+路径应位于当前 Mod 的 `vendor/python`。若目标机器不是 x86_64 或 Python 不是 CPython 3.10，应替换整个 vendor bundle，而不是修改文件名绕过 ABI。

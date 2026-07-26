@@ -222,6 +222,8 @@ mods/com.example.camera/
 
 构建机应使用非 `--symlink-install` 的发布安装树。把该 `install/` 部署到 ABI 兼容的目标机器后，可以直接将完整 Mod 目录复制到 `share/bxi_example_py_elf3/mods/`，重启进程即可发现，无需在目标机器重新执行 `colcon build`。Mod 专属的纯 Python 包或预编译动态库可以随目录放进 `vendor/`。
 
+普通非 symlink 安装会保留 `vendor/` 内的相对符号链接，避免同一版本化动态库因 `libname.so`、SONAME 和完整版本名被展开成多份二进制。vendor bundle 应附带许可证、来源版本和目标 Python ABI/CPU 架构说明；`com.bxi.normal_depth/vendor/README.md` 是完整示例。
+
 ### events
 
 ```yaml

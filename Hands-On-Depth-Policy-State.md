@@ -29,9 +29,10 @@ mods/com.bxi.normal_depth/
   assets/
     dagger2.onnx
     normal_depth.onnx
-  vendor/                  # 可选：随 Mod 部署的预编译依赖
-    python/
-    lib/
+  vendor/                  # Linux x86_64 + CPython 3.10 预编译依赖
+    python/pyrealsense2/
+    lib/librealsense2.so.2.57.7
+    licenses/
 ```
 
 这次开发会依次经过四层，每一层都解决一个独立问题：
@@ -59,7 +60,7 @@ RobotControlState：MotorFrame、Transition 和安全退出
 
 这意味着默认发布端是同一 Mod 的 RealSense 子进程，但状态仍可由 Gazebo/MuJoCo 桥接、录包回放或测试程序驱动；只要话题契约一致，状态代码不需要修改。
 
-内置节点需要 Python RealSense 绑定：
+内置节点需要 Python RealSense 绑定。当前 Mod 已自带 Linux x86_64、CPython 3.10 对应的 `pyrealsense2==2.58.1.10581` 和 `librealsense2==2.57.7`；宿主安装仍可作为回退：
 
 ```bash
 sudo apt install ros-humble-librealsense2
@@ -81,6 +82,8 @@ nodes:
 ```
 
 加载器先检查当前 Mod 的 `vendor/python`、`vendor/lib`，再检查宿主环境。依赖缺失时只把相机节点标记为 `unavailable`；不会导入发布模块，也不会影响同一 Mod 的深度策略状态继续使用外部 ROS 深度话题。
+
+vendored Python 扩展已静态包含 RealSense SDK 实现，外部 `librealsense2.so` 主要用于验证和兼容其他 Mod 内消费者。glibc、libstdc++、libusb、libudev、ROS 2 和 `sensor_msgs` 仍由目标系统提供。发布到 ARM64、其他 Python ABI 或其他 ROS/Ubuntu 基线时，必须整体替换 `vendor/`，不能复用当前二进制。
 
 默认参数来自 `dev_depth` 分支的 `realsense_depth_pub_zlab_origin.launch.py`：深度流为 `480×270@60 Hz`，同时发布 full、`64×36` 和 origin `36×48`；color、双 IR 和 IMU 功能保留但默认关闭。参数集中在 `mod.yaml` 的 `nodes.realsense_depth_publisher.params`。
 
