@@ -1,6 +1,6 @@
 # 手把手 2：把模型动作封装成 Mod
 
-本课在独立 Mod 中放置 `.npz` 和 `.onnx`，通过惰性资源交给状态使用。
+本课在独立 Mod 中放置 `.npz` 和 `.onnx`，通过可配置加载策略的资源交给状态使用。
 
 ## 1. 目录
 
@@ -46,7 +46,7 @@ class ExampleMotionState(
 
 基类负责重置 timestep、预热、进入帧、运行采样、播放结束返回基础 normal 和暂停 action。
 
-## 3. 注册惰性资源
+## 3. 注册资源及加载策略
 
 `plugin.py`：
 
@@ -77,7 +77,7 @@ def _load(context: ResourceLoadContext):
 
 
 def create_mod(context: ModLoadContext) -> ModDefinition:
-    context.register_resource(POLICY, _load)
+    context.register_resource(POLICY, _load, loading="lazy")
     policy = context.resource(POLICY)
     return ModDefinition(
         state_factories={
@@ -88,7 +88,9 @@ def create_mod(context: ModLoadContext) -> ModDefinition:
     )
 ```
 
-加载 Mod 不会创建推理器；状态首次访问 handle 时才加载文件。
+这里选择 `lazy`，所以加载 Mod 不会创建推理器；状态首次访问 handle 时才加载
+文件。如果模型初始化时间可能超过控制周期，改为 `loading="eager"`，框架会在
+控制循环启动前完成加载，失败则直接终止启动。
 
 ## 4. 清单
 

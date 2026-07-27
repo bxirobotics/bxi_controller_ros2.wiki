@@ -179,7 +179,7 @@ requires:
 
 `api` 和 `requires[].version` 使用相同的逗号分隔约束语法，支持
 `==`、`!=`、`>=`、`<=`、`>` 和 `<`。当前框架公开的 Mod API
-版本是 `1.0.0`；加载器会在导入任何 Mod 代码前检查兼容性。
+版本是 `1.1.0`；加载器会在导入任何 Mod 代码前检查兼容性。
 
 ### conflicts
 
@@ -213,20 +213,31 @@ runtime_requirements:
     - library: realsense2
 ```
 
-第一版只检查依赖是否存在，不比较版本，也不会自动执行 `pip`、`apt` 或 `rosdep`。检查顺序为当前 Mod 的 `vendor/` 优先、宿主环境其次：
+当前版本不比较依赖版本，也不会自动执行 `pip`、`apt` 或 `rosdep`。Python 依赖会在隔离子进程中执行真实 import；ROS 包和系统动态库检查可发现性。检查顺序为当前平台 vendor 优先、跨平台纯 Python vendor 其次、宿主环境最后：
 
 ```text
 mods/com.example.camera/
   vendor/
     python/
+      linux-x86_64-cpython-310/  # OS + CPU + Python ABI
+      linux-aarch64-cpython-310/
+      common/                    # 仅放跨平台纯 Python 包
     lib/
+      linux-x86_64/              # OS + CPU
+      linux-aarch64/
 ```
+
+目录标签由运行时自动生成。不匹配当前 OS、CPU 或 Python ABI 的目录不会加入 `PYTHONPATH`/`LD_LIBRARY_PATH`。若只有其他平台的 vendor，框架会显式警告并尝试宿主依赖；当前平台 vendor 存在但真实 import 失败时会直接标记为 `unavailable`，不会静默回退并掩盖损坏的 bundle。旧的 `vendor/python/<package>` 和 `vendor/lib/<library>` 平铺格式不会加载。
 
 缺少顶层依赖时，整个 Mod 以 `unavailable` 状态发布且不执行其 Python entrypoint。其他不依赖它的 Mod 继续加载；启用的 Mod 若通过 `requires` 强依赖它，框架会用完整依赖链拒绝启动。
 
-构建机应使用非 `--symlink-install` 的发布安装树。把该 `install/` 部署到 ABI 兼容的目标机器后，可以直接将完整 Mod 目录复制到 `share/bxi_example_py_elf3/mods/`，重启进程即可发现，无需在目标机器重新执行 `colcon build`。Mod 专属的纯 Python 包或预编译动态库可以随目录放进 `vendor/`。
+构建机应使用非 `--symlink-install` 的发布安装树。部署该 `install/` 后，可以直接将完整 Mod 目录复制到 `share/bxi_example_py_elf3/mods/`，重启进程即可发现，无需在目标机器重新执行 `colcon build`。一个 Mod 可以同时携带多个目标目录；目标机只会选择匹配项。更新时应完整替换 Mod 目录，不能覆盖合并，否则旧平台文件可能残留。
 
 普通非 symlink 安装会保留 `vendor/` 内的相对符号链接，避免同一版本化动态库因 `libname.so`、SONAME 和完整版本名被展开成多份二进制。vendor bundle 应附带许可证、来源版本和目标 Python ABI/CPU 架构说明；`com.bxi.normal_depth/vendor/README.md` 是完整示例。
+
+资源的加载策略不属于 YAML。插件注册资源时使用
+`context.register_resource(..., loading="eager")` 或 `loading="lazy"`；这样资源
+工厂与加载策略保持在同一处代码中。
 
 ### events
 
@@ -340,7 +351,7 @@ def create_node(context: NodeBuildContext):
 
 节点状态发布在 `state_machine_info.nodes[]`，Mod 状态发布在 `state_machine_info.mods[]`。依赖缺失使用 `unavailable`；依赖满足但节点运行后异常退出使用 `faulted`。Mod 生命周期节点的普通启动异常仍会使框架启动失败并回滚；State 生命周期节点的普通启动异常会取消本次状态切换并保留当前状态。
 
-独立进程会优先使用当前 Mod 的 `vendor/python` 和 `vendor/lib`。`in_process` 也支持 vendor，但框架会显式警告：导入模块和原生符号属于整个控制进程，不能可靠卸载，并可能与其他 Mod 发生版本或符号冲突；需要原生依赖隔离时应优先使用 `execution: process`。
+独立进程会依次使用当前 Mod 的 `vendor/python/<平台-Python ABI>`、`vendor/python/common` 和宿主 Python，并只把 `vendor/lib/<平台>` 加入动态库路径。`in_process` 也支持匹配平台的 vendor，但框架会显式警告：导入模块和原生符号属于整个控制进程，不能可靠卸载，并可能与其他 Mod 发生版本或符号冲突；需要原生依赖隔离时应优先使用 `execution: process`。
 
 内置 `com.bxi.normal_depth` 使用 `execution: process`、`lifecycle: mod` 提供 Python RealSense 发布节点。它随 Mod 常驻，默认发布 `/camera/depth/image_raw`、`/camera/depth/image_64x36` 和 `/camera/depth/image_36x48`，并保留可选 color、双 IR 和 IMU 输出。
 

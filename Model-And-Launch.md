@@ -1,6 +1,6 @@
 # 模型、资源与 launch
 
-模型和动作数据属于使用它们的 Mod，放在该 Mod 的 `assets/`。运行时通过资源管理器惰性加载，不再把模型对象动态挂到 `BxiExample`。
+模型和动作数据属于使用它们的 Mod，放在该 Mod 的 `assets/`。运行时通过资源管理器按声明的 eager/lazy 策略加载，不再把模型对象动态挂到 `BxiExample`。
 
 ## 文件布局
 
@@ -37,7 +37,7 @@ def _load(context: ResourceLoadContext) -> MotionPolicy:
 
 
 def create_mod(context: ModLoadContext) -> ModDefinition:
-    context.register_resource(POLICY, _load)
+    context.register_resource(POLICY, _load, loading="eager")
     policy = context.resource(POLICY)
     return ModDefinition(
         state_factories={
@@ -50,9 +50,13 @@ def create_mod(context: ModLoadContext) -> ModDefinition:
 
 `ResourceKey` 必须全局命名。`context.asset()` 会拒绝逃出当前 Mod `assets/` 的路径，并确认文件存在。
 
-## 惰性语义
+## 加载策略
 
-`context.resource(POLICY)` 只返回 `ResourceHandle`。状态第一次调用 `handle.get()` 时才创建模型；之后返回相同实例。这样未进入的动作不会占用推理资源。
+`context.resource(POLICY)` 只返回 `ResourceHandle`。`loading="lazy"` 在状态
+第一次调用 `handle.get()` 时创建模型，适合不常进入的动作；`loading="eager"`
+在框架启动、控制定时器开始前创建模型，适合加载时间较长且切换时不能阻塞的
+策略。之后都返回相同实例。加载策略硬编码在资源注册代码中，不写入
+`mod.yaml`。
 
 节点关闭时，资源管理器会按逆序调用已加载实例的 `close()`（若存在），然后清空缓存。
 

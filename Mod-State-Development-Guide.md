@@ -382,9 +382,9 @@ class WaveState(RobotControlState, EntryFrameProvider, RunningFrameProvider):
 
 保持不变：`factory: state:WaveState` 仍有效；无参数构造仍无需 `plugin.py`。
 
-停在本级：你已经能实现任意状态内算法，但尚不需要共享、惰性加载和统一释放大型对象。
+停在本级：你已经能实现任意状态内算法，但尚不需要共享、配置加载策略和统一释放大型对象。
 
-## 6. 自定义 Resource：共享、惰性加载并统一释放
+## 6. 自定义 Resource：共享、配置加载策略并统一释放
 
 新概念：把模型、数据集、硬件句柄等昂贵对象从状态生命周期中分离。此级新增 `plugin.py`，并把工厂改为显式入口。
 
@@ -482,8 +482,8 @@ def create_mod(context):
             frequency=float(raw["frequency"]),
         )
 
-    context.register_resource(PROFILE, load_profile)
-    profile = context.resource(PROFILE)  # 只是 handle，此处不会读文件
+    context.register_resource(PROFILE, load_profile, loading="lazy")
+    profile = context.resource(PROFILE)  # 只是 handle；lazy 时此处不会读文件
     return ModDefinition(
         state_factories={
             "wave": lambda state: WaveState(
@@ -509,7 +509,7 @@ states:
     priority: 100
 ```
 
-其他字段全部不变。这个例子用 YAML 是为了能直接运行；换成 ONNX 时，只需让 loader 返回推理器。资源只能通过 `resource.asset("assets/...")` 访问本 Mod 的 `assets/`。资源对象有 `close()` 时，节点关闭会自动调用。
+其他字段全部不变。这个例子用 YAML 是为了能直接运行；换成 ONNX 时，只需让 loader 返回推理器。资源只能通过 `resource.asset("assets/...")` 访问本 Mod 的 `assets/`。资源对象有 `close()` 时，节点关闭会自动调用。加载较慢且切换时必须立即可用的模型应把注册参数改为 `loading="eager"`；框架会在控制循环启动前完成加载。
 
 停在本级：多个状态共享模型，或对象需要惰性初始化、缓存和可靠释放。
 

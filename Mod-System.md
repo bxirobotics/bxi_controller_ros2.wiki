@@ -147,7 +147,7 @@ states:
 
 还可使用 `int_param()`、`string_param()` 和 `param()`。工厂返回后框架会调用 `finish()`；未消费或类型错误的参数会阻止加载。
 
-## 惰性资源
+## 资源加载策略
 
 资源键必须是全局命名：
 
@@ -162,7 +162,7 @@ def _load_policy(context: ResourceLoadContext) -> WavePolicy:
 
 
 def create_mod(context: ModLoadContext) -> ModDefinition:
-    context.register_resource(POLICY, _load_policy)
+    context.register_resource(POLICY, _load_policy, loading="eager")
     policy = context.resource(POLICY)
     return ModDefinition(
         state_factories={
@@ -171,7 +171,12 @@ def create_mod(context: ModLoadContext) -> ModDefinition:
     )
 ```
 
-`context.resource()` 返回 `ResourceHandle`，不会立即加载模型。第一次 `handle.get()` 时才调用加载函数，之后复用缓存实例。`context.asset()` 只允许访问当前 Mod 的 `assets/` 内存在的文件。
+`register_resource(..., loading="lazy")` 在第一次 `handle.get()` 时调用加载函数；
+`loading="eager"` 在所有 Mod 完成资源注册后、控制循环启动前预加载。
+`loading` 默认是 `lazy`，内置 Mod 会显式填写。两种方式都会缓存实例，
+`context.resource()` 始终只返回 handle。`context.asset()` 只允许访问当前
+Mod 的 `assets/` 内存在的文件。预加载失败会直接阻止框架启动，不会把模型
+初始化延迟带进实时控制循环。
 
 共享资源可以由一个无状态 Mod 提供，使用方通过 `requires` 依赖它。
 
@@ -195,11 +200,11 @@ def create_mod(context: ModLoadContext) -> ModDefinition:
 
 `python_exports` 用于把 Mod 内的顶层 Python 包临时加入导入路径。导出的目录必须包含 `__init__.py`，不同 Mod 不得导出同名包。节点关闭 `ModRuntime` 时会移除对应模块和路径。
 
-`runtime_requirements` 声明 Python import、ROS package 和系统动态库依赖。缺失的 Mod 或节点会进入 `unavailable`，检查不会自动安装软件。Mod 自带依赖按固定约定放在 `vendor/python` 和 `vendor/lib`，优先于宿主环境。
+`runtime_requirements` 声明 Python import、ROS package 和系统动态库依赖。缺失的 Mod 或节点会进入 `unavailable`，检查不会自动安装软件。Mod 自带依赖按平台放在 `vendor/python/<平台-Python ABI>` 和 `vendor/lib/<平台>`，跨平台纯 Python 包可放在 `vendor/python/common`。运行时只注入当前平台兼容目录，然后才回退宿主环境；其他架构的 bundle 会被忽略并产生明确警告。
 
 ## 依赖和版本
 
-框架公开独立的 Mod API 版本，当前为 `1.0.0`。每个 Mod 用 `api`
+框架公开独立的 Mod API 版本，当前为 `1.1.0`。每个 Mod 用 `api`
 声明可兼容的框架 API 范围：
 
 ```yaml

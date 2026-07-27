@@ -34,7 +34,7 @@ elf3_state_machine.yaml（系统配置）
   -> 发现 mod.yaml
   -> 校验依赖并排序
   -> 加载 entrypoint
-  -> 注册惰性资源、状态工厂和 Python 节点
+  -> 注册 eager/lazy 资源、状态工厂和 Python 节点
   -> 合成 states/events/routes/actions/nodes/profiles
   -> 构建 RobotStateMachine
   -> 按 Mod/State 生命周期管理节点
@@ -83,7 +83,7 @@ src/bxi_example_py_elf3/
 | --- | --- |
 | `RobotControlFramework` | 启动和关闭整个控制运行时，接收 `RobotObservation/events` 并返回 `MotorFrame` |
 | `ModRuntime` | 保存合成配置、状态工厂、资源管理器、已加载 Mod 和动态模块 |
-| `ResourceManager` | 注册、惰性创建、缓存和关闭资源 |
+| `ResourceManager` | 注册、按 eager/lazy 策略创建、缓存和关闭资源 |
 | `StateBuildContext` | 为状态工厂提供名称、稳定 state id 和强类型参数读取 |
 | `RobotStateMachine` | 处理事件、延迟、过渡、状态生命周期和图导出 |
 | `RemoteEventAdapter` | 把 `MotionCommands` 槽位变化转成 Mod 事件 |

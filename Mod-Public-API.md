@@ -76,3 +76,16 @@ from bxi_example_py_elf3.mod_api.transition import (
 旧版 `bxi_example_py_elf3.utils.*` 扩展入口已经移除。Mod 必须从 `bxi_example_py_elf3.mod_api` 导入公共类型；这样使用了框架内部实现的代码会立即失败，而不会形成难以维护的隐式依赖。
 
 `mod_api` 导入本身不会创建 ROS 节点、加载 ONNX Runtime 或扫描 Mod，因此可以单独用于 IDE 补全、静态检查和离线单元测试。
+
+## Resource 加载策略
+
+资源注册支持代码侧加载策略：
+
+```python
+context.register_resource(POLICY, load_policy, loading="eager")
+context.register_resource(CLIP, load_clip, loading="lazy")
+```
+
+`eager` 在所有 Mod 注册完成后、控制循环启动前创建资源；`lazy` 在首次
+`ResourceHandle.get()` 时创建。默认值是 `lazy`，未知值会在 Mod 加载时直接
+报错。策略属于资源工厂的运行语义，因此不写入 `mod.yaml`。

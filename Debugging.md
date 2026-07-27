@@ -60,7 +60,7 @@ ros2 topic echo /simulation/state_machine_info
 
 - 资产必须在当前 Mod 的 `assets/`。
 - `context.asset()` 路径应写 `assets/file.onnx`。
-- 模型是惰性资源；仅加载 Mod 不会打开文件，首次 `ResourceHandle.get()` 才加载。
+- `loading="lazy"` 的模型在首次 `ResourceHandle.get()` 时加载；`loading="eager"` 的模型在控制循环启动前加载。
 - 在 `on_prepare()` 预热，不要在插件 import 时创建推理 Session。
 - 替换模型后需要重启控制节点；启动失败时查看具体资源加载异常。
 
@@ -138,14 +138,20 @@ runtime.close()
 
 节点异常退出后默认最多重启 3 次；达到上限后状态变为 `faulted`。color、IR 和 IMU 默认关闭，需要时在 `nodes.realsense_depth_publisher.params` 中启用。
 
-如果节点一开始就是 `unavailable`，说明依赖检查没有通过，此时不会启动或重启子进程。`com.bxi.normal_depth` 默认自带 Linux x86_64 + CPython 3.10 的 `pyrealsense2` 和 `realsense2`；框架会优先使用它们，目标机器安装版本只作为回退。没有插入相机但依赖均存在时，节点会实际启动后失败，因此状态最终是 `faulted`，而不是 `unavailable`。
+如果节点一开始就是 `unavailable`，说明依赖检查没有通过，此时不会启动或重启子进程。`com.bxi.normal_depth` 自带的 `pyrealsense2` 位于 Linux x86_64 + CPython 3.10 隔离目录；匹配平台优先使用它，ARM64 等其他平台会明确忽略并回退目标机安装。没有插入相机但依赖均存在时，节点会实际启动后失败，因此状态最终是 `faulted`，而不是 `unavailable`。
 
 确认实际加载位置：
 
 ```bash
 PYTHONNOUSERSITE=1 \
-PYTHONPATH=install/share/bxi_example_py_elf3/mods/com.bxi.normal_depth/vendor/python \
+PYTHONPATH=install/share/bxi_example_py_elf3/mods/com.bxi.normal_depth/vendor/python/linux-x86_64-cpython-310 \
 python3 -S -c 'from pyrealsense2 import pyrealsense2 as p; print(p.__file__)'
 ```
 
-路径应位于当前 Mod 的 `vendor/python`。若目标机器不是 x86_64 或 Python 不是 CPython 3.10，应替换整个 vendor bundle，而不是修改文件名绕过 ABI。
+在 x86_64 + CPython 3.10 上，路径应位于对应隔离目录。ARM64 上则用实际启动解释器确认宿主包：
+
+```bash
+python3 -c 'import sys, pyrealsense2 as rs; print(sys.executable, rs.__file__)'
+```
+
+启动日志若出现 `ignored bundled Python module ... for incompatible targets`，表示跨架构 vendor 已被安全忽略；这条警告本身不是故障。匹配平台目录存在但 import 失败会直接变为 `unavailable`，应修复或完整替换该目录，不能修改文件名绕过 ABI。

@@ -11,7 +11,7 @@
 | 核心状态 | `RobotControlState + EntryFrameProvider + RunningFrameProvider` |
 | 外部输入 | ROS 2 `sensor_msgs/msg/Image` 订阅 |
 | 推理输入 | 机器人本体观测 + 深度图历史 |
-| 模型管理 | 两个惰性 `ResourceHandle`，按所选模式只加载一个 |
+| 模型管理 | 两个 eager `ResourceHandle`，在进入实时控制前完成加载 |
 | 内置节点 | Python `pyrealsense2`，独立进程，随 Mod 常驻 |
 | 模式 | `origin_camera`（默认）和 `depth_walk` |
 | 安全措施 | 姿态保护、输入校验、深度超时回退 |
@@ -29,9 +29,14 @@ mods/com.bxi.normal_depth/
   assets/
     dagger2.onnx
     normal_depth.onnx
-  vendor/                  # Linux x86_64 + CPython 3.10 预编译依赖
-    python/pyrealsense2/
-    lib/librealsense2.so.2.57.7
+  vendor/
+    python/
+      linux-x86_64-cpython-310/  # 当前随 Mod 发布的绑定
+        pyrealsense2/
+      common/                    # 可选的跨平台纯 Python 依赖
+    lib/
+      linux-x86_64/
+        librealsense2.so.2.57.7
     licenses/
 ```
 
@@ -60,7 +65,7 @@ RobotControlState：MotorFrame、Transition 和安全退出
 
 这意味着默认发布端是同一 Mod 的 RealSense 子进程，但状态仍可由 Gazebo/MuJoCo 桥接、录包回放或测试程序驱动；只要话题契约一致，状态代码不需要修改。
 
-内置节点需要 Python RealSense 绑定。当前 Mod 已自带 Linux x86_64、CPython 3.10 对应的 `pyrealsense2==2.58.1.10581` 和 `librealsense2==2.57.7`；宿主安装仍可作为回退：
+内置节点需要 Python RealSense 绑定。当前 Mod 保留 Linux x86_64、CPython 3.10 对应的 `pyrealsense2==2.58.1.10581` 和 `librealsense2==2.57.7`；其他平台会忽略这组二进制并回退宿主安装：
 
 ```bash
 sudo apt install ros-humble-librealsense2
@@ -77,13 +82,12 @@ nodes:
         - import: pyrealsense2
       ros:
         - package: sensor_msgs
-      system:
-        - library: realsense2
+      system: []
 ```
 
-加载器先检查当前 Mod 的 `vendor/python`、`vendor/lib`，再检查宿主环境。依赖缺失时只把相机节点标记为 `unavailable`；不会导入发布模块，也不会影响同一 Mod 的深度策略状态继续使用外部 ROS 深度话题。
+加载器只选择与当前 OS、CPU 架构和 Python ABI 匹配的 vendor 目录，再检查宿主环境。Python 依赖会在隔离子进程中真实 import；依赖缺失时只把相机节点标记为 `unavailable`，不会导入发布模块，也不会影响同一 Mod 的深度策略状态继续使用外部 ROS 深度话题。
 
-vendored Python 扩展已静态包含 RealSense SDK 实现，外部 `librealsense2.so` 主要用于验证和兼容其他 Mod 内消费者。glibc、libstdc++、libusb、libudev、ROS 2 和 `sensor_msgs` 仍由目标系统提供。发布到 ARM64、其他 Python ABI 或其他 ROS/Ubuntu 基线时，必须整体替换 `vendor/`，不能复用当前二进制。
+vendored Python 扩展已包含所需 RealSense SDK 实现，因此节点不再额外声明 `system: realsense2`。glibc、libstdc++、libusb、libudev、ROS 2 和 `sensor_msgs` 仍由目标系统提供。发布到 ARM64 或其他 Python ABI 时，可新增相应隔离目录；一个 Mod 可同时携带多组平台产物，不能靠重命名复用不兼容二进制。
 
 默认参数来自 `dev_depth` 分支的 `realsense_depth_pub_zlab_origin.launch.py`：深度流为 `480×270@60 Hz`，同时发布 full、`64×36` 和 origin `36×48`；color、双 IR 和 IMU 功能保留但默认关闭。参数集中在 `mod.yaml` 的 `nodes.realsense_depth_publisher.params`。
 
@@ -305,7 +309,7 @@ def _load_origin_policy(context):
 `create_mod()` 注册 Resource，然后把 handle 注入状态工厂。这里得到的是 `ResourceHandle`，不是已经创建的 ONNX Session：
 
 ```python
-context.register_resource(ORIGIN_POLICY, _load_origin_policy)
+context.register_resource(ORIGIN_POLICY, _load_origin_policy, loading="eager")
 origin_policy = context.resource(ORIGIN_POLICY)
 ```
 
