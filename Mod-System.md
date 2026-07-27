@@ -22,7 +22,7 @@ schema: 1
 id: com.example.wave
 name: 挥手示例
 version: 1.0.0
-api: 1
+api: ">=1,<2"
 enable: true
 entrypoint: null
 visibility: public
@@ -199,6 +199,13 @@ def create_mod(context: ModLoadContext) -> ModDefinition:
 
 ## 依赖和版本
 
+框架公开独立的 Mod API 版本，当前为 `1.0.0`。每个 Mod 用 `api`
+声明可兼容的框架 API 范围：
+
+```yaml
+api: ">=1,<2"
+```
+
 `requires` 支持字符串和带版本约束的对象：
 
 ```yaml
@@ -208,7 +215,9 @@ requires:
     version: ">=1,<2"
 ```
 
-版本必须是数字点格式。加载器进行拓扑排序，并拒绝缺失依赖、版本不匹配和依赖环。
+Mod 版本必须是数字点格式；`api` 和 `requires[].version` 使用相同的
+逗号分隔比较约束。加载器进行拓扑排序，并拒绝框架 API 不兼容、缺失依赖、
+版本不匹配和依赖环。
 
 ## Mod 冲突
 
@@ -225,7 +234,7 @@ conflicts:
 
 节点启动时会检查：
 
-- 描述头的 12 个字段全部存在、无未知顶层字段，`schema/api` 为 `1`，name、id 和版本合法。
+- 描述头的 12 个字段全部存在、无未知顶层字段，`schema` 为 `1`，`api` 与当前框架兼容，name、id 和版本合法。
 - `enable` 是布尔值，且启用 Mod 不依赖已禁用 Mod。
 - 同时启用的 Mod 不命中任意一方的 `conflicts` 声明。
 - entrypoint 文件和函数存在，返回 `ModDefinition`。

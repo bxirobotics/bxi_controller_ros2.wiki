@@ -81,7 +81,7 @@ schema: 1
 id: com.example.sin_wave
 name: 正弦摆动
 version: 1.0.0
-api: 1
+api: ">=1,<2"
 enable: true
 entrypoint: null
 visibility: public

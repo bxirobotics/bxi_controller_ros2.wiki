@@ -31,7 +31,7 @@ schema: 1
 id: com.customer.motion_pack
 name: 客户动作包
 version: 1.2.0
-api: 1
+api: ">=1,<2"
 enable: true
 entrypoint: plugin:create_mod
 visibility: public

@@ -91,7 +91,7 @@ schema: 1
 id: com.example.shared_policy
 name: 共享策略资源
 version: 1.0.0
-api: 1
+api: ">=1,<2"
 enable: true
 entrypoint: plugin:create_mod
 visibility: public

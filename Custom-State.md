@@ -37,7 +37,7 @@ schema: 1
 id: com.example.hold
 name: 保持姿态
 version: 1.0.0
-api: 1
+api: ">=1,<2"
 enable: true
 entrypoint: null
 visibility: public
@@ -98,7 +98,7 @@ schema: 1
 id: com.example.hold
 name: 保持姿态
 version: 1.0.0
-api: 1
+api: ">=1,<2"
 enable: true
 entrypoint: plugin:create_mod
 visibility: public

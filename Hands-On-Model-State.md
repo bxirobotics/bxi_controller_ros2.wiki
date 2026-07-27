@@ -97,7 +97,7 @@ schema: 1
 id: com.example.motion
 name: 模型动作
 version: 1.0.0
-api: 1
+api: ">=1,<2"
 enable: true
 entrypoint: plugin:create_mod
 visibility: public

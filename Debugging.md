@@ -37,7 +37,7 @@ ros2 topic echo /simulation/state_machine_info
 
 - `mod.yaml` 是否位于内置 `mods/` 或 `mod_paths` 子树。
 - 安装后的 `share/bxi_example_py_elf3/mods/` 是否包含文件。
-- 12 个描述头字段是否全部显式填写，`runtime_requirements` 是否包含 `python/ros/system`，`schema/api` 是否为 `1`，name、id 和版本是否合法。
+- 12 个描述头字段是否全部显式填写，`runtime_requirements` 是否包含 `python/ros/system`，`schema` 是否为 `1`，`api` 是否与当前框架兼容，name、id 和版本是否合法。
 - 是否出现重复 id。
 - 日志是否打印 `Mod <id>@<version>: <root>`。
 

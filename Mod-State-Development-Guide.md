@@ -91,7 +91,7 @@ schema: 1
 id: com.example.wave
 name: 挥手示例
 version: 1.0.0
-api: 1
+api: ">=1,<2"
 enable: true
 entrypoint: null
 visibility: public
