@@ -150,7 +150,15 @@ routes:
   - from: com.bxi.basic_actions/normal
     event: activate
     to: normal_depth
-    transition: first_frame_switch
+    transition:
+      profile: first_frame_switch
+      steps:
+        - type: hold
+          duration: 0.02
+        - type: entry_gain_ramp
+          duration: 0.02
+          kp_from: zero
+          kd_from: target
 
   - from: normal_depth
     event: com.bxi.basic_actions/normal

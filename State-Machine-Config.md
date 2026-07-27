@@ -128,6 +128,7 @@ routes:
 - 包含 `/` 的值视为完整名称。
 - 一条 route 必须包含 `to`，不能包含 `action`。
 - `transition` 可为 profile 名、内联对象或 `{profile: ..., 覆盖字段...}`。
+- `first_frame_switch` 的共享默认 ramp 是 `1.0s`。需要更快切换的路由应使用 `{profile: first_frame_switch, steps: [...]}` 完整覆盖 `steps`；列表不会按下标深度合并。内置 `normal_depth` 进入路由把 ramp 显式覆盖为 `0.02s`。
 - 同一源状态和同一事件只能有一条 route 或 action。
 
 ## Action

@@ -155,3 +155,20 @@ python3 -c 'import sys, pyrealsense2 as rs; print(sys.executable, rs.__file__)'
 ```
 
 启动日志若出现 `ignored bundled Python module ... for incompatible targets`，表示跨架构 vendor 已被安全忽略；这条警告本身不是故障。匹配平台目录存在但 import 失败会直接变为 `unavailable`，应修复或完整替换该目录，不能修改文件名绕过 ABI。
+
+## root 运行后普通用户无法重新构建
+
+若运行用户是 `root`、构建用户是普通用户，旧版本可能在 Mod 或 vendor 目录生成 root 所有的 `__pycache__/*.pyc`，随后构建会报 `Permission denied: '*.pyc'`。当前框架禁止 Mod 主进程、依赖探测进程和内置节点子进程向 Mod 目录写 Python 字节码；升级前已经生成的文件仍需一次性修正工作区属主：
+
+```bash
+cd ~/bxi_ws/bxi_rl_controller_ros2_example
+sudo chown -R bxi:bxi src build install log
+./build.sh
+```
+
+不希望修改整个工作区时，可先用 `find src build install log -user root -print` 定位 root 所有的文件。运行命令也可显式加 `PYTHONDONTWRITEBYTECODE=1`，进一步阻止 ROS launch 自身生成缓存：
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 ros2 launch \
+  bxi_example_py_elf3 example_demo_hw.launch.py
+```
