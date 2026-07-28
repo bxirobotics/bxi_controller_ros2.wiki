@@ -73,7 +73,7 @@ src/bxi_example_py_elf3/
     _runtime/
       controller.py                  # 单一控制框架入口
       ...                            # 加载、合成、状态机和注册表
-    inference/
+    inference/                         # 后端无关的策略、模型运行时与性能工具
     transitions/                       # 内置过渡类型
 ```
 
@@ -138,4 +138,7 @@ resource:     com.example.wave/policy
 - [Mod 系统](Mod-System)
 - [状态机基础配置](State-Machine-Config)
 - [自定义状态](Custom-State)
+- [推理框架架构](Inference-Architecture)
+- [框架控制调度](Control-Scheduler)
+- [Mod 子节点声明与运行](Mod-Nodes)
 - [框架底层运行原理](Framework-Internals)

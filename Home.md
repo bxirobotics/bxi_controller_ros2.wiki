@@ -23,6 +23,7 @@
 | --- | --- |
 | 新增固定姿态或公式轨迹 | [自定义状态参考](Custom-State) |
 | 接入 ONNX、NPZ 或动作回放 | [模型动作教程](Hands-On-Model-State) |
+| 为策略选择 ONNX Runtime、OpenVINO 或 RKNN | [推理框架架构](Inference-Architecture) |
 | 用外部 ROS 图像驱动多输入策略 | [深度感知行走 Mod 开发实录](Hands-On-Depth-Policy-State) |
 | 管理模型资产和 eager/lazy 资源 | [模型、资源与 launch](Model-And-Launch) |
 | 修改按键、组合键或摇杆映射 | [遥控器 YAML 配置](Remote-Config) |
@@ -42,6 +43,7 @@
 | [Mod 系统](Mod-System) | Mod 目录、依赖、命名空间、factory、Resource |
 | [YAML 字段参考](YAML-Reference) | 某个 YAML 字段允许写什么 |
 | [状态机基础配置](State-Machine-Config) | `initial_state`、`mod_paths` 和共享 transition profile |
+| [Mod 子节点声明与运行](Mod-Nodes) | `mod.yaml` 的 `nodes` 如何启动 Python、Mod 原生程序和已安装 ROS 节点 |
 | [自定义状态](Custom-State) | 生命周期、参数、MotorFrame 和状态能力 |
 | [自定义过渡](Custom-Transition) | Transition API、配置读取和能力校验 |
 | [自定义输入 Driver](Custom-Input-Driver) | InputDriver 接口、注册和断连契约 |
@@ -50,6 +52,8 @@
 
 - 想先知道各组件如何连接：阅读 [架构总览](Architecture)。
 - 需要调试启动加载、每帧执行或状态切换：阅读 [框架底层运行原理](Framework-Internals)。
+- 需要理解 50 Hz 时间轴、deadline 和调度统计：阅读 [框架控制调度](Control-Scheduler)。
+- 需要扩展推理后端或分析性能：阅读 [推理框架架构](Inference-Architecture)。
 - 从旧提交 `0f90a49` 升级：阅读 [版本迁移指南](Migration-From-0f90a49)。
 
 ## 四条开发原则
