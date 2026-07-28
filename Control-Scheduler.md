@@ -75,6 +75,7 @@ Runtime 和 Scheduler 的 INFO、WARNING、ERROR 使用彼此独立的 Python �
 
 ## 相关文档
 
+- [机器人平台适配指南](Robot-Platform-Integration)
 - [推理框架架构](Inference-Architecture)
 - [框架底层原理](Framework-Internals)
 - [状态机基础配置](State-Machine-Config)

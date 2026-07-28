@@ -89,3 +89,11 @@ context.register_resource(CLIP, load_clip, loading="lazy")
 `eager` 在所有 Mod 注册完成后、控制循环启动前创建资源；`lazy` 在首次
 `ResourceHandle.get()` 时创建。默认值是 `lazy`，未知值会在 Mod 加载时直接
 报错。策略属于资源工厂的运行语义，因此不写入 `mod.yaml`。
+
+## 相关文档
+
+- [Mod 系统](Mod-System)
+- [Mod 状态开发进阶指南](Mod-State-Development-Guide)
+- [自定义状态参考](Custom-State)
+- [自定义过渡参考](Custom-Transition)
+- [模型、资源与 launch](Model-And-Launch)

@@ -71,7 +71,7 @@ outputs:
           - [crsf.button_group_a=y, crsf.rb_event]
 ```
 
-具体 enum 区间和 failsafe 见 [遥控器 YAML](Remote-Config)。
+具体 enum 区间和 failsafe 见[遥控器输入映射配置](Remote-Config)。
 
 ## 7. 验证链路
 

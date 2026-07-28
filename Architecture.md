@@ -2,6 +2,10 @@
 
 当前架构把平台适配、控制框架、动作实现和模型资产分层。`BxiExample` 只处理 ROS 和硬件边界；`RobotControlFramework` 拥有 Mod、状态、Transition、Context 和状态机。状态侧的部署单元是 Mod，不再依赖中央状态类文件。
 
+当前 `bxi_example_demo.py` 是 ELF3 的一个平台适配实现，不是框架本体。需要接入其他
+机器人消息、SDK 或硬件总线时，请按[机器人平台适配指南](Robot-Platform-Integration)
+实现新的 `ControlPlatformAdapter`，不要把硬件差异写进状态机或策略公共运行时。
+
 ## 总数据流
 
 ```text
@@ -11,12 +15,13 @@
   -> sources -> controls -> outputs
   -> communication/msg/MotionCommands
   -> BxiExample 的 ROS subscription
-  -> RobotControlFramework 内的 RemoteEventAdapter 生成 events
-  -> BxiExample 采集 RobotObservation 并取出 events
-  -> RobotControlFramework.update(observation, events, dt)
-       -> RobotStateMachine
+  -> BxiExample 采集 RobotObservation 并排队 raw events
+  -> RobotControlRuntime 的独立控制线程
+       -> BxiExample.snapshot_control_inputs()
+       -> RobotControlFramework 内的 RemoteEventAdapter / RobotStateMachine
        -> Transition / RobotControlState
        -> MotorFrame
+       -> BxiExample.publish_motor_frame()
   -> BxiExample 将 MotorFrame 转换为 ActuatorCmds
   -> 机器人硬件
 ```
@@ -71,7 +76,8 @@ src/bxi_example_py_elf3/
       transition.py
       geometry.py
     _runtime/
-      controller.py                  # 单一控制框架入口
+      control_runtime.py             # 平台接口、调度和运行时生命周期
+      controller.py                  # Mod、状态机和每周期控制计算
       ...                            # 加载、合成、状态机和注册表
     inference/                         # 后端无关的策略、模型运行时与性能工具
     transitions/                       # 内置过渡类型
@@ -81,14 +87,17 @@ src/bxi_example_py_elf3/
 
 | 对象 | 责任 |
 | --- | --- |
-| `RobotControlFramework` | 启动和关闭整个控制运行时，接收 `RobotObservation/events` 并返回 `MotorFrame` |
+| `RobotControlRuntime` | 持有控制调度器、Framework、维护线程和平台适配边界 |
+| `RobotControlFramework` | 接收 `RobotObservation/events`，推进状态机并返回 `MotorFrame` |
 | `ModRuntime` | 保存合成配置、状态工厂、资源管理器、已加载 Mod 和动态模块 |
 | `ResourceManager` | 注册、按 eager/lazy 策略创建、缓存和关闭资源 |
 | `StateBuildContext` | 为状态工厂提供名称、稳定 state id 和强类型参数读取 |
 | `RobotStateMachine` | 处理事件、延迟、过渡、状态生命周期和图导出 |
 | `RemoteEventAdapter` | 把 `MotionCommands` 槽位变化转成 Mod 事件 |
 
-Mod 只能依赖 `mod_api`；`BxiExample` 通过一个 `RobotControlFramework` 使用 `_runtime`，不再自己组装 loader、状态和状态机。项目不再提供旧 `utils` 扩展入口，错误的依赖会在开发阶段直接暴露。
+Mod 只能依赖 `mod_api`；`BxiExample` 通过一个 `RobotControlRuntime` 使用 `_runtime`，
+不再自己组装调度器、loader、状态和状态机。项目不再提供旧 `utils` 扩展入口，错误的
+依赖会在开发阶段直接暴露。
 
 ## 命名空间
 
@@ -140,5 +149,6 @@ resource:     com.example.wave/policy
 - [自定义状态](Custom-State)
 - [推理框架架构](Inference-Architecture)
 - [框架控制调度](Control-Scheduler)
+- [机器人平台适配指南](Robot-Platform-Integration)
 - [Mod 子节点声明与运行](Mod-Nodes)
 - [框架底层运行原理](Framework-Internals)

@@ -250,3 +250,10 @@ remote_controller::register_input_driver_factory(
 6. 切换后按住的 start/stop 不会误触发；释放再按才会触发。
 7. /motion_commands 与 YAML controls/outputs 一致。
 ```
+
+## 相关文档
+
+- [遥控器输入映射配置](Remote-Config)
+- [UDP Driver 教程](Hands-On-Custom-Input-Driver)
+- [绑定按键并接入 Mod 路由](Hands-On-Controller-Binding)
+- [机器人平台适配指南](Robot-Platform-Integration)

@@ -22,6 +22,17 @@
 | [深度感知行走 Mod 开发实录](Hands-On-Depth-Policy-State) | 从外部 ROS 图像订阅逐步开发多输入感知策略状态 |
 | [把模型从仿真带到真机](Hands-On-Sim2Real) | 校验 observation、action、关节顺序和真机安全 |
 
+## 接入自己的机器人平台
+
+如果只是为现有机器人增加动作，继续使用 Mod 教程即可。只有机器人状态消息、关节契约、
+电机命令或硬件 SDK 发生变化时，才需要平台适配：
+
+| 指南 | 目标 |
+| --- | --- |
+| [机器人平台适配指南](Robot-Platform-Integration) | 把自己的状态和硬件命令接到 `RobotControlRuntime` |
+| [框架控制调度](Control-Scheduler) | 配置控制周期、deadline、绑核和实时优先级 |
+| [Sim2Real](Hands-On-Sim2Real) | 验证策略契约与真实机器人安全性 |
+
 ## 状态切换
 
 Transition 决定源状态到目标状态之间怎样生成电机帧，用来避免两边 `qpos/kp/kd` 不连续时直接切换产生突跳。普通动作优先使用内置过渡，只有切换算法有特殊需求时再阅读自定义教程。

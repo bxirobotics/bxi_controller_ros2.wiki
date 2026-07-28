@@ -1,6 +1,10 @@
-# 遥控器 YAML 配置
+# 遥控器输入映射配置
 
-遥控器配置文件：
+本文只说明 `remote_controller` 如何把键盘、手柄、CRSF 或其他设备输入映射成统一的
+`MotionCommands`。状态、事件和 route 属于各自 Mod 的 `mod.yaml`；机器人关节与 IMU
+也不经过这份配置。
+
+当前默认配置文件：
 
 ```text
 src/remote_controller/config/xbox_default.yaml
@@ -662,6 +666,13 @@ keyboard.sin_wave: {type: bool, inputs: [{source: keyboard.sin_wave}]}
   when: [keyboard.sin_wave]
 ```
 
-4. 如果这是状态切换，去 `elf3_state_machine.yaml` 添加对应 `remote_events` 和 `transitions`。
+4. 如果这是状态切换，在对应 Mod 的 `mod.yaml` 中声明匹配该 `btn_N=value` 的
+   `events`，并用 `routes` 或 `actions` 消费它。不要把业务事件重新集中到系统 YAML。
 
-下一步看 [状态机 YAML 配置](State-Machine-Config)。
+## 相关文档
+
+- [绑定按键并接入 Mod 路由](Hands-On-Controller-Binding)
+- [自定义输入 Driver 参考](Custom-Input-Driver)
+- [UDP Driver 教程](Hands-On-Custom-Input-Driver)
+- [状态机基础配置](State-Machine-Config)
+- [YAML 字段参考](YAML-Reference)

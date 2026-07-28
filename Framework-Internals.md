@@ -25,19 +25,21 @@
 BxiExample
   -> 读取 ROS 参数和系统状态机 YAML
   -> 创建 ROS subscription / publisher / service client
-  -> 创建一个 RobotControlFramework
+  -> 实现 ControlPlatformAdapter 的三个平台方法
+  -> 创建 RobotControlRuntime
 
-RobotControlFramework
-  -> load_mod_runtime()
-  -> build_robot_states()
-  -> 绑定状态
-  -> 创建 RobotStateMachine
-  -> 创建 RemoteEventAdapter
+RobotControlRuntime
+  -> 创建 RobotControlFramework
+       -> load_mod_runtime()
+       -> build_robot_states()
+       -> 绑定状态并创建 RobotStateMachine
+       -> 创建 RemoteEventAdapter
+  -> 创建 ControlScheduler 和低频维护线程
 ```
 
-`BxiExample` 不再持有 `ModRuntime`、状态实例或状态机，也不再代理 `set_motor_target()`、`request_state()` 和模型预热等框架能力。这些由 `RobotControlFramework` 作为 `RobotControlContext` 的实现统一提供。
+`BxiExample` 不再持有 `ModRuntime`、状态实例或状态机，也不再代理 `set_motor_target()`、`request_state()` 和模型预热等框架能力。这些由 `RobotControlFramework` 作为 `RobotControlContext` 的实现统一提供。`BxiExample` 只实现启动检查、观测快照和电机帧发送，具体迁移方法见[机器人平台适配指南](Robot-Platform-Integration)。
 
-这里只抽出一个完整框架对象，没有再把时钟、传感器、电机总线等拆成一组平台接口。这使主调用路径保持直接，同时把状态机逻辑从 ROS 节点中移开。
+`RobotControlRuntime` 通过 `ControlPlatformAdapter` 隔离传感器和电机总线，同时保留一条直接的每周期调用路径。控制时钟由独立的 `ControlScheduler` 管理，不由 ROS Timer 驱动。
 
 ## 3. Mod 动态模块
 
@@ -75,14 +77,16 @@ RobotControlFramework
 ## 7. 每个控制周期
 
 ```text
-BxiExample 在同一把观测锁内复制最新传感器和 raw cmd velocity
-  -> 构造 RobotObservation
-  -> 取出已排队 events
+RobotControlRuntime 到达绝对时间释放点
+  -> 调用 BxiExample.snapshot_control_inputs()
+       -> 在同一把观测锁内复制最新传感器和 raw cmd velocity
+       -> 构造 RobotObservation 并取出已排队 events
   -> framework.update(observation, events, dt)
        -> 更新 RobotControlContext 的当前周期快照
        -> state_machine.update(dt, events)
        -> Transition 或当前状态生成最终 MotorFrame
-  -> BxiExample 把 MotorFrame 写入 ActuatorCmds 并发布
+  -> 调用 BxiExample.publish_motor_frame()
+       -> 把 MotorFrame 写入 ActuatorCmds 并发布
   -> BxiExample 按频率发布 state_machine_info
 ```
 
@@ -138,3 +142,11 @@ Mod、资源、动态模块和状态图只在节点启动时构建。启动失�
 客户 Mod 只导入 `bxi_example_py_elf3.mod_api`。`_runtime` 保存 `RobotControlFramework`、Mod loader、ResourceManager、状态构建器、状态机和 Transition 注册/编译逻辑。公开生命周期使用 `RobotControlContext` Protocol，不直接绑定 `BxiExample`；旧 `utils` 扩展入口已移除。
 
 `ctx.ros_node` 是为必须创建 ROS subscription、service 或 timer 的高阶 Mod 保留的显式逃生口。普通状态不应使用它；一旦使用，该 Mod 就是主动选择 ROS 集成，而不是框架的主控制链路依赖 ROS。
+
+## 相关文档
+
+- [架构总览](Architecture)
+- [机器人平台适配指南](Robot-Platform-Integration)
+- [框架控制调度](Control-Scheduler)
+- [Mod 公共 API](Mod-Public-API)
+- [调试、验证与常见问题](Debugging)

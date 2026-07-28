@@ -70,7 +70,7 @@ curves:
 
 支持 `analog`、`bool` 和 `enum`。control 把多个设备输入统一成业务控制量，输入规则可带 `source`、`direction`、`curve`、`when`、`value` 等字段。条件支持 `pressed`、`released`、`equals`、范围以及 `all/any` 组合。
 
-完整语法和实例见 [遥控器 YAML 配置](Remote-Config)。
+完整语法和实例见[遥控器输入映射配置](Remote-Config)。
 
 ### outputs
 

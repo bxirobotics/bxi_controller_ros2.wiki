@@ -1,5 +1,9 @@
 # 调试、验证与常见问题
 
+本文覆盖从输入设备、Mod 加载、状态切换、推理资源、Mod 子节点到构建部署的常见故障。
+机器人状态订阅、电机输出或硬件看门狗问题请转到[机器人平台适配指南](Robot-Platform-Integration)；
+控制周期超时请转到[框架控制调度](Control-Scheduler)。
+
 > **先定位故障层，再查看具体章节。** 不要同时修改输入 YAML、Mod route、Transition 和状态代码。
 
 ## 快速定位
@@ -172,3 +176,11 @@ sudo chown -R bxi:bxi src build install log
 PYTHONDONTWRITEBYTECODE=1 ros2 launch \
   bxi_example_py_elf3 example_demo_hw.launch.py
 ```
+
+## 相关文档
+
+- [文档首页：按任务选择入口](Home)
+- [Mod 系统](Mod-System)
+- [YAML 字段参考](YAML-Reference)
+- [框架底层运行原理](Framework-Internals)
+- [推理框架架构](Inference-Architecture)
