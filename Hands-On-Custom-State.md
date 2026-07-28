@@ -46,7 +46,7 @@ src/bxi_example_py_elf3/mods/com.example.sin_wave/
 from dataclasses import dataclass
 import math
 
-from bxi_example_py_elf3.mod_api import ProceduralState
+from bxi_example_py_elf3.framework.mod_api import ProceduralState
 
 
 @dataclass(frozen=True)

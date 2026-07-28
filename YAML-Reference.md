@@ -332,7 +332,7 @@ nodes:
 `entrypoint` 必须指向 Mod 目录中的 Python `module:function`。工厂接收公共 API `NodeBuildContext` 并返回 `rclpy.node.Node`：
 
 ```python
-from bxi_example_py_elf3.mod_api import NodeBuildContext
+from bxi_example_py_elf3.framework.mod_api import NodeBuildContext
 
 
 def create_node(context: NodeBuildContext):

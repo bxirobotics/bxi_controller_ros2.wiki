@@ -5,7 +5,7 @@
 当前有两种放置方式：
 
 - 业务专用：放在对应 Mod 中，由 entrypoint 模块在节点启动时导入。
-- 框架通用：放在 `bxi_example_py_elf3/transitions/`，随节点启动自动发现，修改后需重启。
+- 框架通用：放在 `bxi_example_py_elf3/framework/transitions/`，修改后需重启。
 
 ## 生命周期
 
@@ -29,8 +29,8 @@ session = plan.create_session(ctx, source, target)
 from __future__ import annotations
 
 from collections.abc import Mapping
-from bxi_example_py_elf3.mod_api import RobotControlContext
-from bxi_example_py_elf3.mod_api.transition import (
+from bxi_example_py_elf3.framework.mod_api import RobotControlContext
+from bxi_example_py_elf3.framework.mod_api.transition import (
     ConfigReader,
     MotorFrame,
     SingleClassTransition,
@@ -51,22 +51,23 @@ class PoseHoldTransition(SingleClassTransition):
         return cls(name, duration)
 
     def on_start(self, ctx, from_state, to_state):
-        self._frame = MotorFrame.create(ctx.pos_last, ctx.kp_last, ctx.kd_last)
+        self._frame = MotorFrame.create(
+            ctx.control_layout,
+            ctx.pos_last,
+            ctx.kp_last,
+            ctx.kd_last,
+        )
 
     def apply(self, ctx: RobotControlContext, dt: float, progress: float):
         if self._frame is None:
             raise RuntimeError("pose hold has not started")
-        ctx.set_motor_target(
-            self._frame.qpos,
-            self._frame.kp,
-            self._frame.kd,
-        )
+        ctx.set_motor_target(self._frame)
 ```
 
 Mod 的 `plugin.py` 显式注册该类型：
 
 ```python
-from bxi_example_py_elf3.mod_api import ModDefinition
+from bxi_example_py_elf3.framework.mod_api import ModDefinition
 from .pose_hold import PoseHoldTransition
 
 

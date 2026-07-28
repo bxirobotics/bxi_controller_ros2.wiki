@@ -79,8 +79,8 @@ RobotControlRuntime
 ```text
 RobotControlRuntime 到达绝对时间释放点
   -> 调用 BxiExample.snapshot_control_inputs()
-       -> 在同一把观测锁内复制最新传感器和 raw cmd velocity
-       -> 构造 RobotObservation 并取出已排队 events
+       -> 在同一把观测锁内更新长期复用的 JointStateBuffer 和传感器缓冲
+       -> 返回稳定 RobotObservation 并取出已排队 events
   -> framework.update(observation, events, dt)
        -> 更新 RobotControlContext 的当前周期快照
        -> state_machine.update(dt, events)
@@ -90,7 +90,11 @@ RobotControlRuntime 到达绝对时间释放点
   -> BxiExample 按频率发布 state_machine_info
 ```
 
-`RobotObservation` 是一个完整周期快照，而不是指向 ROS 消息的引用。框架的返回值是 `MotorFrame | None`：有输出时由平台适配层决定如何发给硬件，没有输出时不发新的电机命令。
+`RobotObservation.joints` 是带 `JointLayout` 的 `JointStateView`。平台适配层长期持有观测和
+数组，每周期只原地更新；它们不能引用生命周期不确定的 ROS 消息内存。Framework 首次看到
+输入布局时编译名称映射，之后只执行数组映射。框架返回 `MotorFrame | None`，其中
+`MotorFrame.layout` 明确输出关节语义；有输出时由平台适配层决定如何发送，没有输出时不发
+新的电机命令。
 
 ## 8. 状态切换
 
@@ -133,13 +137,16 @@ Mod、资源、动态模块和状态图只在节点启动时构建。启动失�
 - 新模型：Mod 资源工厂。
 - 新业务过渡：Mod 的 `ModDefinition.transition_plugins` 显式注册。
 - 新后台 ROS 节点：Mod `nodes` + Python `NodeBuildContext` 工厂。
-- 新通用过渡：核心 `transitions/`。
+- 新通用过渡：`framework/transitions/`。
 - 新设备：`InputDriverBase` 工厂。
 - 新消息适配：`MotionCommandsAdapter`。
 
 ## 13. 公共 API 边界
 
-客户 Mod 只导入 `bxi_example_py_elf3.mod_api`。`_runtime` 保存 `RobotControlFramework`、Mod loader、ResourceManager、状态构建器、状态机和 Transition 注册/编译逻辑。公开生命周期使用 `RobotControlContext` Protocol，不直接绑定 `BxiExample`；旧 `utils` 扩展入口已移除。
+客户 Mod 只导入 `bxi_example_py_elf3.framework.mod_api`。`framework/runtime` 保存
+`RobotControlFramework`、Mod loader、ResourceManager、状态构建器、状态机和 Transition
+注册/编译逻辑。公开生命周期使用 `RobotControlContext` Protocol，不直接绑定
+`BxiExample`。旧包路径已移除，不提供兼容转发层。
 
 `ctx.ros_node` 是为必须创建 ROS subscription、service 或 timer 的高阶 Mod 保留的显式逃生口。普通状态不应使用它；一旦使用，该 Mod 就是主动选择 ROS 集成，而不是框架的主控制链路依赖 ROS。
 

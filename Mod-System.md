@@ -88,7 +88,7 @@ enable: false
 只有需要 Resource、自定义 Transition 导入或依赖注入时才需要入口插件：
 
 ```python
-from bxi_example_py_elf3.mod_api import ModDefinition, ModLoadContext
+from bxi_example_py_elf3.framework.mod_api import ModDefinition, ModLoadContext
 
 from .state import WaveState
 
@@ -110,7 +110,7 @@ def create_mod(context: ModLoadContext) -> ModDefinition:
 ```python
 from dataclasses import dataclass
 
-from bxi_example_py_elf3.mod_api import ProceduralState
+from bxi_example_py_elf3.framework.mod_api import ProceduralState
 
 
 @dataclass(frozen=True)
@@ -152,7 +152,7 @@ states:
 资源键必须是全局命名：
 
 ```python
-from bxi_example_py_elf3.mod_api import ResourceKey, ResourceLoadContext
+from bxi_example_py_elf3.framework.mod_api import ResourceKey, ResourceLoadContext
 
 POLICY = ResourceKey[WavePolicy]("com.example.wave/policy")
 

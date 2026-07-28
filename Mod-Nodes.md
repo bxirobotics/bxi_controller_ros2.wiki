@@ -14,8 +14,8 @@
 | --- | --- |
 | 所属项目 | `src/bxi_example_py_elf3/` 中的 BXI Mod 框架 |
 | 配置入口 | 每个 Mod 自己的 `<mod目录>/mod.yaml` 顶层 `nodes:` 字段 |
-| 公共类型 | `bxi_example_py_elf3/mod_api/node.py` 中的 `NodeBuildContext` |
-| 运行时实现 | `bxi_example_py_elf3/_runtime/mod_nodes.py` 中的 `ModNodeManager` |
+| 公共类型 | `bxi_example_py_elf3/framework/mod_api/node.py` 中的 `NodeBuildContext` |
+| 运行时实现 | `bxi_example_py_elf3/framework/runtime/mod_nodes.py` 中的 `ModNodeManager` |
 | 管理范围 | 节点创建、按状态启停、独立进程、参数、重映射、异常重启和关闭 |
 
 一个真实例子是 `mods/com.bxi.normal_depth/mod.yaml`：

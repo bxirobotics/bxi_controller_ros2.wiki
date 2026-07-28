@@ -19,11 +19,11 @@ mods/com.example.motion/
 复用框架的 `MotionReplayState`：
 
 ```python
-from bxi_example_py_elf3.inference.beyondmimic import (
+from bxi_example_py_elf3.policies import (
     DanceMotionPolicyGravityIsaaclab,
 )
-from bxi_example_py_elf3.mod_api import ResourceHandle
-from bxi_example_py_elf3.mod_api import MotionReplayState
+from bxi_example_py_elf3.framework.mod_api import ResourceHandle
+from bxi_example_py_elf3.framework.mod_api import MotionReplayState
 
 
 class ExampleMotionState(
@@ -51,10 +51,10 @@ class ExampleMotionState(
 `plugin.py`：
 
 ```python
-from bxi_example_py_elf3.inference.beyondmimic import (
+from bxi_example_py_elf3.policies import (
     DanceMotionPolicyGravityIsaaclab,
 )
-from bxi_example_py_elf3.mod_api import (
+from bxi_example_py_elf3.framework.mod_api import (
     ModDefinition,
     ModLoadContext,
     ResourceKey,

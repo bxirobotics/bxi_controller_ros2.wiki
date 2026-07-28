@@ -47,7 +47,7 @@
 
 1. [架构总览](Architecture)：先确认修改属于平台、Runtime、Mod、输入还是推理层。
 2. [框架底层运行原理](Framework-Internals)：按启动、加载和每周期路径定位实现。
-3. [Mod 公共 API](Mod-Public-API)：不要把 `_runtime` 内部接口泄漏给客户 Mod。
+3. [Mod 公共 API](Mod-Public-API)：不要把 `framework.runtime` 内部接口泄漏给客户 Mod。
 4. [高级配置范式](Advanced-Recipes)和[版本迁移指南](Migration-From-0f90a49)：处理复杂组合
    与已有项目升级。
 
@@ -82,6 +82,6 @@
 1. `bxi_example_demo.py` 是 ELF3 的 ROS/硬件适配层，不是运控框架本体。
 2. `RobotControlRuntime` 管理控制调度和生命周期，`RobotControlFramework` 管理 Mod、
    状态机、Transition 和每周期控制计算。
-3. 客户 Mod 只依赖 `bxi_example_py_elf3.mod_api`，不依赖 `_runtime`。
+3. 客户 Mod 只依赖 `bxi_example_py_elf3.framework.mod_api`，不依赖 `framework.runtime`。
 4. 新动作从 Mod 开始；新机器人从平台适配器开始；新推理设备从 inference backend 开始。
 5. Input Driver 只产生原始输入，业务状态切换由 Mod event 和 route 决定。

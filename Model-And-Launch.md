@@ -19,7 +19,7 @@ mods/com.example.motion/
 ## 注册资源
 
 ```python
-from bxi_example_py_elf3.mod_api import (
+from bxi_example_py_elf3.framework.mod_api import (
     ModDefinition,
     ModLoadContext,
     ResourceKey,
@@ -85,7 +85,9 @@ class MotionState(RobotControlState, EntryFrameProvider):
 
 基础动作模型位于 `mods/com.bxi.basic_actions/assets/`。后空翻、前空翻、芭蕾舞和深度感知行走资产分别位于各自独立 Mod 的 `assets/`。
 
-深度感知行走还包含 Mod 私有的 `amp_depth.py`。这类只服务一个动作的推理实现应与模型放在同一 Mod；可替换的相机或感知节点通过标准 ROS 话题接入，不属于模型 Resource。
+深度感知行走的模型仍属于 `com.bxi.normal_depth` Mod；ELF3 内置策略实现集中在
+`bxi_example_py_elf3/policies/depth.py`，与通用 `framework/inference` 分开。可替换的相机
+或感知节点通过标准 ROS 话题接入，不属于模型 Resource。
 
 `example_walk.launch.py` 和硬件版本中给独立 MJLab 节点使用的模型路径是：
 

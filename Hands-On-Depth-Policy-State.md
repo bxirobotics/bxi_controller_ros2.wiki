@@ -25,7 +25,6 @@ mods/com.bxi.normal_depth/
   plugin.py
   realsense_depth_node.py
   state.py
-  amp_depth.py
   assets/
     dagger2.onnx
     normal_depth.onnx
@@ -38,6 +37,9 @@ mods/com.bxi.normal_depth/
       linux-x86_64/
         librealsense2.so.2.57.7
     licenses/
+
+bxi_example_py_elf3/policies/
+  depth.py                       # ELF3 内置深度策略
 ```
 
 这次开发会依次经过四层，每一层都解决一个独立问题：
@@ -47,7 +49,7 @@ RealSenseDepthPublisher（Mod 内置独立进程）
     ↓ sensor_msgs/Image
 NormalDepthState：订阅、校验、超时和生命周期
     ↓ float32 深度矩阵 + 机器人状态
-amp_depth.py：观测构造、深度预处理和 ONNX 推理
+policies/depth.py：观测构造、深度预处理和后端推理
     ↓ 29 维关节目标
 RobotControlState：MotorFrame、Transition 和安全退出
 ```
@@ -251,9 +253,9 @@ depth_rotated = np.ascontiguousarray(
 
 每种模式都有固定的旋转后尺寸。不匹配的帧只告警一次并丢弃，绝不把错误形状送进 ONNX。
 
-## 第 6 步：把专属推理封装留在 Mod 内
+## 第 6 步：把策略实现和通用推理框架分开
 
-策略不是通用的单输入 ONNX。`amp_depth.py` 同时承担以下工作：
+深度策略不是通用的单输入 ONNX。`policies/depth.py` 同时承担以下工作：
 
 - 把 ELF3 的 29 关节顺序转换为策略训练顺序。
 - 构造角速度、重力方向、速度命令、关节位置、关节速度和上一次 action。
@@ -263,13 +265,15 @@ depth_rotated = np.ascontiguousarray(
 - 检查 ONNX 是单输入拼接模型还是本体/深度双输入模型。
 - 把 action 缩放并映射回机器人关节顺序。
 
-这段逻辑只服务深度行走，因此放在：
+这段逻辑是 ELF3 的内置具体策略，因此放在：
 
 ```text
-mods/com.bxi.normal_depth/amp_depth.py
+bxi_example_py_elf3/policies/depth.py
 ```
 
-而不是放回框架公共 `inference/`。这样删除或交付这个 Mod 时，Python 实现和模型资源始终一起移动。
+它依赖通用 `framework/inference/`，但通用框架不会反向导入 ELF3 策略。模型资产仍归
+`mods/com.bxi.normal_depth/assets/` 所有，Mod 的 `plugin.py` 负责用资产路径创建策略资源。
+这样后端、历史缓冲和关节契约可移植，而 ELF3 策略与通用框架不会混在同一目录。
 
 两个模型共享基础推理类，但采用不同 profile：
 
@@ -533,7 +537,9 @@ Provider 是按需能力，不是每个状态都必须继承。选择取决于�
 class SimpleDepthState(RobotControlState):
     def on_update(self, ctx, dt):
         qpos = self._infer(ctx)
-        ctx.set_motor_target(qpos, self.policy.kps, self.policy.kds)
+        ctx.set_motor_target(
+            self._motor_frame(ctx, qpos, self.policy.kps, self.policy.kds)
+        )
 ```
 
 对应路由只使用不要求能力的 Transition：
@@ -593,11 +599,11 @@ with self._depth_lock:
 
 ```python
 if ctx.is_orientation_unsafe(ctx.current_quat_xyzw):
-    ctx.request_state(ZERO_TORQUE_STATE, trigger="safety")
+    ctx.request_state("com.bxi.basic_actions/zero_torque", trigger="safety")
     return
 
 if self._is_depth_timed_out():
-    ctx.request_state(NORMAL_STATE, trigger="no_depth")
+    ctx.request_state("com.bxi.basic_actions/normal", trigger="no_depth")
     return
 
 frame = self.sample_running_frame(ctx, dt, advance=True)
@@ -669,7 +675,7 @@ depth state mode=origin_camera, topic=/camera/depth/image_36x48, post-rotation s
 
 - `mod.yaml` 负责依赖、参数、界面和状态图。
 - `plugin.py` 负责有类型的 Resource 和显式状态工厂。
-- `amp_depth.py` 负责动作领域专属的观测与推理。
+- `policies/depth.py` 负责 ELF3 动作领域专属的观测与推理。
 - `state.py` 负责 ROS 生命周期、实时数据协调和机器人安全。
 - 外部节点只遵守 ROS 消息契约，不需要知道 Mod 的实现。
 

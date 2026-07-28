@@ -140,7 +140,7 @@ routes:
 只改 `state.py`：
 
 ```python
-from bxi_example_py_elf3.mod_api import PoseState
+from bxi_example_py_elf3.framework.mod_api import PoseState
 
 
 class WaveState(PoseState):
@@ -168,7 +168,7 @@ class WaveState(PoseState):
 ```python
 import math
 
-from bxi_example_py_elf3.mod_api import ProceduralState
+from bxi_example_py_elf3.framework.mod_api import ProceduralState
 
 
 class WaveState(ProceduralState):
@@ -198,7 +198,7 @@ class WaveState(ProceduralState):
 from dataclasses import dataclass
 import math
 
-from bxi_example_py_elf3.mod_api import ProceduralState
+from bxi_example_py_elf3.framework.mod_api import ProceduralState
 
 
 @dataclass(frozen=True)
@@ -253,7 +253,7 @@ class WaveState(ProceduralState[WaveParams]):
 from dataclasses import dataclass
 import math
 
-from bxi_example_py_elf3.mod_api import PolicyState
+from bxi_example_py_elf3.framework.mod_api import PolicyState
 
 
 @dataclass(frozen=True)
@@ -313,7 +313,7 @@ class WaveState(PolicyState[WavePolicy]):
 状态最小形态：
 
 ```python
-from bxi_example_py_elf3.mod_api import MotionReplayState
+from bxi_example_py_elf3.framework.mod_api import MotionReplayState
 
 
 class WaveState(MotionReplayState):
@@ -342,8 +342,8 @@ class WaveState(MotionReplayState):
 把 `state.py` 改成：
 
 ```python
-from bxi_example_py_elf3.mod_api import RobotControlState
-from bxi_example_py_elf3.mod_api.transition import (
+from bxi_example_py_elf3.framework.mod_api import RobotControlState
+from bxi_example_py_elf3.framework.mod_api.transition import (
     EntryFrameProvider,
     RunningFrameProvider,
 )
@@ -415,7 +415,7 @@ frequency: 0.8
 from dataclasses import dataclass
 import math
 
-from bxi_example_py_elf3.mod_api import PolicyState
+from bxi_example_py_elf3.framework.mod_api import PolicyState
 
 
 @dataclass(frozen=True)
@@ -458,7 +458,7 @@ class WaveState(PolicyState[WaveProfile]):
 ```python
 import yaml
 
-from bxi_example_py_elf3.mod_api import (
+from bxi_example_py_elf3.framework.mod_api import (
     ModDefinition,
     ResourceKey,
 )
@@ -521,8 +521,9 @@ states:
 
 ```python
 from collections.abc import Mapping
+import numpy as np
 
-from bxi_example_py_elf3.mod_api.transition import (
+from bxi_example_py_elf3.framework.mod_api.transition import (
     ConfigReader,
     MotorFrame,
     SingleClassTransition,
@@ -537,6 +538,7 @@ class PoseGainBlend(SingleClassTransition):
         super().__init__(name, duration)
         self.start = None
         self.target = None
+        self.output = None
 
     @classmethod
     def from_config(cls, name: str, raw: Mapping[str, object]):
@@ -549,16 +551,28 @@ class PoseGainBlend(SingleClassTransition):
         require_entry_frame_provider(to_state)
 
     def on_start(self, ctx, from_state, to_state):
-        self.start = MotorFrame.create(ctx.pos_last, ctx.kp_last, ctx.kd_last)
+        self.start = MotorFrame.create(
+            ctx.control_layout,
+            ctx.pos_last,
+            ctx.kp_last,
+            ctx.kd_last,
+        )
         self.target = require_entry_frame_provider(to_state).get_entry_frame(ctx)
+        self.output = MotorFrame.empty(ctx.control_layout)
 
     def apply(self, ctx, dt, progress):
+        if self.start is None or self.target is None or self.output is None:
+            raise RuntimeError("pose gain blend has not started")
         alpha = progress * progress * (3.0 - 2.0 * progress)
-        ctx.set_motor_target(
-            self.start.qpos + (self.target.qpos - self.start.qpos) * alpha,
-            self.start.kp + (self.target.kp - self.start.kp) * alpha,
-            self.start.kd + (self.target.kd - self.start.kd) * alpha,
-        )
+        for start, target, output in (
+            (self.start.qpos, self.target.qpos, self.output.qpos),
+            (self.start.kp, self.target.kp, self.output.kp),
+            (self.start.kd, self.target.kd, self.output.kd),
+        ):
+            np.subtract(target, start, out=output)
+            output *= alpha
+            output += start
+        ctx.set_motor_target(self.output)
 ```
 
 在 `plugin.py` 中显式加入 Mod 定义：

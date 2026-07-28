@@ -12,8 +12,9 @@ mods/com.example.sin_wave/pose_gain_blend.py
 
 ```python
 from collections.abc import Mapping
+import numpy as np
 
-from bxi_example_py_elf3.mod_api.transition import (
+from bxi_example_py_elf3.framework.mod_api.transition import (
     ConfigReader,
     MotorFrame,
     SingleClassTransition,
@@ -29,6 +30,7 @@ class PoseGainBlendTransition(SingleClassTransition):
         self._curve = curve
         self._start = None
         self._target = None
+        self._output = None
 
     @classmethod
     def from_config(cls, name: str, raw: Mapping[str, object]):
@@ -44,20 +46,30 @@ class PoseGainBlendTransition(SingleClassTransition):
         require_entry_frame_provider(to_state)
 
     def on_start(self, ctx, from_state, to_state):
-        self._start = MotorFrame.create(ctx.pos_last, ctx.kp_last, ctx.kd_last)
+        self._start = MotorFrame.create(
+            ctx.control_layout,
+            ctx.pos_last,
+            ctx.kp_last,
+            ctx.kd_last,
+        )
         self._target = require_entry_frame_provider(to_state).get_entry_frame(ctx)
+        self._output = MotorFrame.empty(ctx.control_layout)
 
     def apply(self, ctx, dt, progress):
-        if self._start is None or self._target is None:
+        if self._start is None or self._target is None or self._output is None:
             raise RuntimeError("pose gain blend has not started")
         alpha = progress
         if self._curve == "smoothstep":
             alpha = progress * progress * (3.0 - 2.0 * progress)
-        ctx.set_motor_target(
-            self._start.qpos + (self._target.qpos - self._start.qpos) * alpha,
-            self._start.kp + (self._target.kp - self._start.kp) * alpha,
-            self._start.kd + (self._target.kd - self._start.kd) * alpha,
-        )
+        for start, target, output in (
+            (self._start.qpos, self._target.qpos, self._output.qpos),
+            (self._start.kp, self._target.kp, self._output.kp),
+            (self._start.kd, self._target.kd, self._output.kd),
+        ):
+            np.subtract(target, start, out=output)
+            output *= alpha
+            output += start
+        ctx.set_motor_target(self._output)
 ```
 
 ## 2. 显式注册
@@ -65,7 +77,7 @@ class PoseGainBlendTransition(SingleClassTransition):
 在 `plugin.py` 导入类，并加入返回的 `ModDefinition`：
 
 ```python
-from bxi_example_py_elf3.mod_api import ModDefinition
+from bxi_example_py_elf3.framework.mod_api import ModDefinition
 from .pose_gain_blend import PoseGainBlendTransition
 
 

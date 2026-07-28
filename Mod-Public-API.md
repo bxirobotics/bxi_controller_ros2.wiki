@@ -1,11 +1,11 @@
 # Mod 公共 API
 
-Mod 代码只应依赖 `bxi_example_py_elf3.mod_api`。该包是面向客户的稳定扩展边界；`bxi_example_py_elf3._runtime` 是控制器内部实现，不保证跨版本兼容。
+Mod 代码只应依赖 `bxi_example_py_elf3.framework.mod_api`。该包是面向客户的稳定扩展边界；`bxi_example_py_elf3.framework.runtime` 是控制器内部实现，不保证跨版本兼容。
 
 ## 最常用入口
 
 ```python
-from bxi_example_py_elf3.mod_api import (
+from bxi_example_py_elf3.framework.mod_api import (
     ModDefinition,
     ModLoadContext,
     MotorFrame,
@@ -37,7 +37,7 @@ from bxi_example_py_elf3.mod_api import (
 | --- | --- |
 | 本周期观测 | `current_q`、`current_dq`、`current_quat_xyzw/wxyz`、`current_omega` |
 | 速度命令 | `current_raw_cmd_vel`、`current_cmd_vel`、`speed_profiles` |
-| 机器人结构 | `dof_num` |
+| 机器人结构 | `control_layout`、`dof_num`、`current_joints` |
 | 最近输出 | `pos_last`、`kp_last`、`kd_last` 和对应的 `*_last_state` |
 | 输出与切换 | `set_motor_target()`、`request_state()` |
 | 模型与安全 | `preheat_model()`、`is_orientation_unsafe()` |
@@ -63,7 +63,7 @@ def on_bind(self, ctx):
 ## Transition 能力
 
 ```python
-from bxi_example_py_elf3.mod_api.transition import (
+from bxi_example_py_elf3.framework.mod_api.transition import (
     EntryFrameProvider,
     RunningFrameProvider,
 )
@@ -73,7 +73,7 @@ from bxi_example_py_elf3.mod_api.transition import (
 
 ## 导入边界
 
-旧版 `bxi_example_py_elf3.utils.*` 扩展入口已经移除。Mod 必须从 `bxi_example_py_elf3.mod_api` 导入公共类型；这样使用了框架内部实现的代码会立即失败，而不会形成难以维护的隐式依赖。
+旧版 `bxi_example_py_elf3.utils.*` 扩展入口已经移除。Mod 必须从 `bxi_example_py_elf3.framework.mod_api` 导入公共类型；这样使用了框架内部实现的代码会立即失败，而不会形成难以维护的隐式依赖。
 
 `mod_api` 导入本身不会创建 ROS 节点、加载 ONNX Runtime 或扫描 Mod，因此可以单独用于 IDE 补全、静态检查和离线单元测试。
 

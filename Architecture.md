@@ -15,7 +15,7 @@
   -> sources -> controls -> outputs
   -> communication/msg/MotionCommands
   -> BxiExample 的 ROS subscription
-  -> BxiExample 采集 RobotObservation 并排队 raw events
+  -> BxiExample 按消息关节名采集 RobotObservation 并排队 raw events
   -> RobotControlRuntime 的独立控制线程
        -> BxiExample.snapshot_control_inputs()
        -> RobotControlFramework 内的 RemoteEventAdapter / RobotStateMachine
@@ -65,22 +65,21 @@ src/bxi_example_py_elf3/
     com.bxi.forward_flip/
     com.bxi.ballet/
   bxi_example_py_elf3/
-    bxi_example_demo.py               # ROS/硬件适配层
-    mod_api/                          # 面向 Mod 作者的稳定公共 API
-      context.py
-      frame.py
-      state.py
-      states.py
-      resource.py
-      mod.py
-      transition.py
-      geometry.py
-    _runtime/
-      control_runtime.py             # 平台接口、调度和运行时生命周期
-      controller.py                  # Mod、状态机和每周期控制计算
-      ...                            # 加载、合成、状态机和注册表
-    inference/                         # 后端无关的策略、模型运行时与性能工具
-    transitions/                       # 内置过渡类型
+    framework/                       # 与 ELF3 部署代码分离的可移植运控框架
+      inference/                     # 后端、历史帧、策略契约和推理运行时
+      joints/                        # 具名关节布局、映射、标定和目标合成
+      platform/                      # 机器人接入协议、关节 I/O 和控制 Runtime
+      mod_api/                       # 面向 Mod 作者的公共 API
+      runtime/                       # 状态机、加载器、调度器和控制内核
+      transitions/                   # 通用 Transition
+    policies/                        # ELF3 内置推理策略
+      normal.py
+      amp.py
+      beyondmimic.py
+      depth.py
+    joints.py                        # ELF3 关节布局
+    bxi_example_demo.py             # ELF3 ROS/硬件适配层（保留的原入口）
+    bxi_example_mjlab.py            # 原 MJLab 示例入口
 ```
 
 ## 运行时对象
@@ -95,9 +94,9 @@ src/bxi_example_py_elf3/
 | `RobotStateMachine` | 处理事件、延迟、过渡、状态生命周期和图导出 |
 | `RemoteEventAdapter` | 把 `MotionCommands` 槽位变化转成 Mod 事件 |
 
-Mod 只能依赖 `mod_api`；`BxiExample` 通过一个 `RobotControlRuntime` 使用 `_runtime`，
-不再自己组装调度器、loader、状态和状态机。项目不再提供旧 `utils` 扩展入口，错误的
-依赖会在开发阶段直接暴露。
+Mod 只能依赖 `bxi_example_py_elf3.framework.mod_api`；`BxiExample` 通过
+`framework.platform.RobotControlRuntime` 使用运控内核，不再自己组装调度器、loader、
+状态和状态机。项目不保留旧路径的兼容转发模块，错误依赖会在开发阶段直接暴露。
 
 ## 命名空间
 
@@ -127,7 +126,7 @@ resource:     com.example.wave/policy
 
 新增过渡：
 
-- 框架通用过渡放入包内 `transitions/`。
+- 框架通用过渡放入 `framework/transitions/`。
 - 业务专用过渡放在对应 Mod 中，并由 `ModDefinition.transition_plugins` 显式注册。
 - profile 可放系统 YAML；Mod 私有 profile 放 `mod.yaml`，会自动加命名空间。
 

@@ -9,12 +9,14 @@
 ```python
 from __future__ import annotations
 
-from bxi_example_py_elf3.mod_api import RobotControlContext, RobotControlState
+from bxi_example_py_elf3.framework.mod_api import RobotControlContext, RobotControlState
 
 
 class HoldState(RobotControlState):
     def on_update(self, ctx: RobotControlContext, dt: float) -> None:
-        ctx.set_motor_target(ctx.pos_last, ctx.kp_last, ctx.kd_last)
+        ctx.set_motor_target(
+            self._motor_frame(ctx, ctx.pos_last, ctx.kp_last, ctx.kd_last)
+        )
 ```
 
 构造函数若没有额外依赖，可以直接继承基类的 `(name, state_id)`。
@@ -56,7 +58,7 @@ states:
 ```
 
 ```python
-from bxi_example_py_elf3.mod_api import PoseState
+from bxi_example_py_elf3.framework.mod_api import PoseState
 
 
 class HoldState(PoseState):
@@ -64,10 +66,13 @@ class HoldState(PoseState):
         return ctx.kp_last, ctx.kd_last
 
     def target_position(self, ctx):
-        return ctx.pos_last.copy()
+        return ctx.pos_last
 ```
 
-`PoseState` 的 `on_update()` 内部会调用 `target_position()` 和状态自己的 `gains()` 构造 `MotorFrame`，再调用 `ctx.set_motor_target()`。它还提供稳定的进入帧和运行帧，因此可直接配合需要 `EntryFrameProvider` 或 `RunningFrameProvider` 的 Transition。
+`PoseState` 的 `on_update()` 内部会调用 `target_position()` 和状态自己的 `gains()`，把结果
+写入状态长期复用的 `MotorFrame`，再调用 `ctx.set_motor_target(frame)`。因此上例可以直接返回
+已有数组，不需要 `.copy()`。它还提供稳定的进入帧和运行帧，可直接配合需要
+`EntryFrameProvider` 或 `RunningFrameProvider` 的 Transition。
 
 框架不提供隐藏的全局 kp/kd。上例明确选择沿用上一控制帧的增益，适合从正常受控状态进入；如果允许从零力矩状态进入，上一帧增益可能全为零，状态必须改为提供经过真机验证的自身增益。也可以不覆盖 `gains()`，在 `self.frame(..., kp=..., kd=...)` 中逐帧显式传入。
 
@@ -76,7 +81,7 @@ class HoldState(PoseState):
 ## 显式工厂
 
 ```python
-from bxi_example_py_elf3.mod_api import ModDefinition, ModLoadContext
+from bxi_example_py_elf3.framework.mod_api import ModDefinition, ModLoadContext
 
 from .state import HoldState
 
@@ -152,7 +157,7 @@ routes:
 ```python
 from dataclasses import dataclass
 
-from bxi_example_py_elf3.mod_api import PoseState
+from bxi_example_py_elf3.framework.mod_api import PoseState
 
 @dataclass(frozen=True)
 class HoldParams:
