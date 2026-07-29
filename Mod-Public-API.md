@@ -2,7 +2,7 @@
 
 Mod 代码只应依赖 `bxi_example_py_elf3.framework.mod_api`。该包是面向客户的稳定扩展边界；`bxi_example_py_elf3.framework.runtime` 是控制器内部实现，不保证跨版本兼容。
 
-当前 API 版本为 `2.0.0`。Mod 清单应声明 `api: ">=2,<3"`。2.0 直接采用动态 Robot
+当前 API 版本为 `2.1.0`。Mod 清单应声明 `api: ">=2,<3"`。2.x 直接采用动态 Robot
 Layout 和自然状态输出，不保留 1.x 的 `control_layout/current_q/pos_last` 兼容字段。
 
 ## 最常用入口
@@ -11,6 +11,9 @@ Layout 和自然状态输出，不保留 1.x 的 `control_layout/current_q/pos_l
 from bxi_example_py_elf3.framework.mod_api import (
     ModDefinition,
     ModLoadContext,
+    JointCommandComposer,
+    JointCommandLayer,
+    JointTargetBuffer,
     MotorFrame,
     PoseState,
     ProceduralState,
@@ -26,6 +29,7 @@ from bxi_example_py_elf3.framework.mod_api import (
 | `mod_api.state` | `StateBehavior`、`RobotControlState` |
 | `mod_api.states` | Pose、Procedural、Policy、MotionReplay 等渐进式基类 |
 | `mod_api.frame` | `MotorFrame` 和电机帧数组类型 |
+| `mod_api.composition` | 任意具名关节命令来源的合成和所有权检查 |
 | `mod_api.resource` | Resource key、handle 和加载上下文 |
 | `mod_api.mod` | Mod 定义、加载上下文和状态构建参数 |
 | `mod_api.transition` | 状态帧能力、Transition 配置和插件接口 |
@@ -55,6 +59,11 @@ Transition 启动时创建。
 目标姿态和 kp/kd 属于状态输出语义，不属于控制上下文。每个状态按自己的自然
 `MotorFrame.layout` 输出 29、31 或任意 N 个关节；Framework 在 `set_motor_target()` 中按名称
 解析成完整 Robot Layout。需要最近完整命令时读取 `ctx.last_motor_frame`。
+
+一个状态的关节命令来自多个生产者时，使用 `JointCommandComposer`。生产者可以是模型、
+话题快照、IK、轨迹或任何状态逻辑；Composer 只读取其长期复用的 `JointTargetView`，不参与
+生产者生命周期。输出覆盖关系、完整性和名称映射在构造时编译，详见
+[多来源关节命令合成](Joint-Command-Composition)。
 
 自定义 Transition 若要混合不同布局，必须先为两端分别创建
 `MotorFrame.empty(ctx.robot_layout)`，再调用 `ctx.resolve_motor_frame(source, output)`；不能

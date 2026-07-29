@@ -236,6 +236,17 @@ def sample_running_frame(self, ctx, dt, *, advance):
 
 `advance=False` 必须是观察操作，不应推进 timestep 或 history。普通 `on_update()` 可用 `_apply_frame()` 发布采样结果。
 
+## 多来源关节命令
+
+模型、话题、IK、轨迹或状态逻辑同时控制不同关节时，不要把非模型命令伪装成模型输出，
+也不要写进平台 `JointCommandDefaults`。每个生产者写入自己的长期 `JointTargetBuffer`，再用
+`JointCommandComposer` 合成状态的自然 `MotorFrame`。显式 `override=True` 的后置 Layer
+可以覆盖前面来源拥有的关节；普通 Layer 发生重叠会在构造时失败。
+
+Composer 不订阅话题、不调用模型，也不决定数据超时策略。ROS callback 应先更新线程安全
+快照，控制周期再把一份完整快照写入状态缓冲。完整 API、示例和性能约束见
+[多来源关节命令合成](Joint-Command-Composition)。
+
 ## 速度输入
 
 清单给状态指定 `speed_profile` 后，状态调用 `self.get_cmd_vel(ctx)`。如需额外滤波，覆盖 `process_cmd_vel()`。不要直接读取遥控器按钮或绕过 profile。

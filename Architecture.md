@@ -20,6 +20,7 @@
        -> BxiExample.snapshot_control_inputs()
        -> 首帧建立完整 Robot Layout
        -> RobotControlFramework 内的 RemoteEventAdapter / RobotStateMachine
+       -> 可选 JointCommandComposer 合并模型、话题、IK、轨迹等命令源
        -> RobotControlState 输出自己的 29/31/N 自然 MotorFrame
        -> JointCommandResolver 补齐完整 Robot Layout
        -> Transition 在完整布局上插值
@@ -95,11 +96,14 @@ src/bxi_example_py_elf3/
 | `StateBuildContext` | 为状态工厂提供名称、稳定 state id 和强类型参数读取 |
 | `RobotStateMachine` | 处理事件、延迟、过渡、状态生命周期和图导出 |
 | `RemoteEventAdapter` | 把 `MotionCommands` 槽位变化转成 Mod 事件 |
+| `JointCommandComposer` | 在状态内部合并多个具名命令源，检查覆盖所有权并复用输出帧 |
 | `JointCommandResolver` | 将状态自然输出按名称解析成完整 Robot Layout；映射仅编译一次 |
 
 Robot Layout 不再由固定的 29 关节常量传给 Runtime。具名消息的首个合法完整快照决定当前
 机器人是 29、31 还是 N 个关节；策略类自己的 `PolicyJointContract` 仍固定模型输入输出，
 二者互不改写。旧模型缺失的新增关节由平台 `JointCommandDefaults` 显式提供目标。
+模型输出维度也不等于状态输出维度：状态可用 `JointCommandComposer` 把模型目标与话题、
+IK、轨迹或其他控制器合成，再把自然输出交给 Resolver 适配实际机器人。
 
 Mod 只能依赖 `bxi_example_py_elf3.framework.mod_api`；`BxiExample` 通过
 `framework.platform.RobotControlRuntime` 使用运控内核，不再自己组装调度器、loader、

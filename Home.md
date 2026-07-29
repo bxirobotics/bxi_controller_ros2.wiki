@@ -58,6 +58,7 @@
 | 我想完成的工作 | 直接阅读 |
 | --- | --- |
 | 新增固定姿态或公式轨迹 | [自定义状态参考](Custom-State) |
+| 合并模型、话题、IK或轨迹关节命令 | [多来源关节命令合成](Joint-Command-Composition) |
 | 管理模型资产和 eager/lazy 资源 | [模型、资源与 launch](Model-And-Launch) |
 | 新增状态之间的切换方式 | [自定义过渡教程](Hands-On-Custom-Transition) |
 | 配置双状态实时混合 | [双状态运行混合](Hands-On-Dual-Running-Blend) |
