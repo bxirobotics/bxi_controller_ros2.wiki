@@ -48,9 +48,11 @@ transition_profiles:
     curve: smoothstep
     sample_from: true
     sample_to: true
-    advance_from: false
+    advance_from: true
     advance_to: false
 ```
+
+`running_blend` 的推荐推进语义是 `advance_from: true`、`advance_to: false`：来源状态在交接期间继续推进，避免动作冻结；目标保持入口时间点，等过渡完成并正式进入后再推进。两个状态会在同一控制周期内串行采样，不需要并行线程。只有来源动作已经结束、无法继续提供有效运行帧时，才应设置 `sample_from: false`，改用过渡开始前的最后电机帧。
 
 `initial_state` 必须使用完整状态名。`mod_paths` 只追加搜索根；安装包内置 `mods/` 始终扫描。
 

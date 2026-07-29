@@ -18,27 +18,28 @@ bxi_example_py_elf3/
       runtime.py               # 后端注册、选择和回退
       monitor.py               # 可选耗时统计
       backends/                # ONNX Runtime / OpenVINO / RKNN
-    joints/                    # 与策略、ROS、硬件无关的具名关节类型
+    joints/                    # Layout、显式默认值和命令解析器
     platform/                  # 机器人接入边界和关节 I/O 编码器
   policies/                    # ELF3 内置的具体策略
+    joints.py                  # 模型关节契约与策略内部顺序
     normal.py
     amp.py
     beyondmimic.py
     depth.py
-  joints.py                    # ELF3 关节布局
 ```
 
 `framework/` 不导入任何 ELF3 策略或关节表；`policies/` 可以依赖通用框架和项目的
-`joints.py`。迁移到另一台机器人时，可以整体复用 `framework/`，再提供目标机器人的关节
-布局、平台适配器、策略和 Mod。
+`policies/joints.py`。完整机器人布局由平台首个合法的具名状态快照建立，不由策略关节表
+决定。迁移到另一台机器人时，可以整体复用 `framework/`，再提供目标机器人的平台适配器、
+策略、缺失关节默认目标和 Mod。
 
-## 四种关节布局
+## 五种关节布局
 
 ```text
 机器人状态布局 State Layout
   -> 策略观测布局 Policy Observation Layout
   -> 策略动作布局 Policy Action Layout
-  -> 运行时控制布局 Runtime Control Layout
+  -> 完整机器人布局 Robot Layout
   -> 可选的硬件固定布局 Hardware Fixed Layout
 ```
 
@@ -48,14 +49,28 @@ bxi_example_py_elf3/
 - State Layout 可以比策略更多。例如 31 DoF 机器人状态可以包含 29 个策略关节和两个夹爪。
 - Observation Layout 是策略真正读取的关节及顺序。
 - Action Layout 是策略真正输出的关节及顺序，可以与 observation 不同。
-- Control Layout 是状态机和 Transition 发送完整命令时使用的布局。
+- Robot Layout 是平台当前实际具有的完整关节集合，也是最终 `MotorFrame` 的布局。
 - Hardware Layout 只用于不携带关节名称、只能接收固定数组顺序的接口。
+
+每周期的实际路径是：
+
+```text
+完整 RobotObservation（N）
+  -> PolicyJointContract 按名称选择 observation（M）
+  -> 策略输出自己的 action MotorFrame（K）
+  -> JointCommandResolver：K + 平台显式默认目标 -> 完整 Robot Frame（N）
+  -> Transition：两端都先解析成 N，再插值
+  -> 具名消息直接发布，或映射到 Hardware Layout
+```
+
+`M`、`K` 和 `N` 可以不同，只要 observation 名称存在于 Robot Layout、action 名称是 Robot
+Layout 的子集，且 `N-K` 的每个关节都有平台默认目标。
 
 策略类中的 `PolicyJointContract` 是唯一权威：
 
 ```python
 from bxi_example_py_elf3.framework.inference import PolicyJointContract
-from bxi_example_py_elf3.joints import ELF3_POLICY_JOINTS
+from bxi_example_py_elf3.policies.joints import ELF3_POLICY_JOINTS
 
 
 class WalkPolicy:
@@ -125,7 +140,7 @@ from bxi_example_py_elf3.framework.inference import (
     PolicyOutput,
     default_runtime,
 )
-from bxi_example_py_elf3.joints import ELF3_POLICY_JOINTS
+from bxi_example_py_elf3.policies.joints import ELF3_POLICY_JOINTS
 
 
 class AmpPolicy(JointPolicy):
@@ -237,43 +252,52 @@ class AmpPolicy(JointPolicy):
 31 关节状态进入 29 关节策略是安全的：策略 observation 是 source 的子集，绑定时按名称
 抽取 29 个关节。反方向不能默认成立：29 个动作不足以形成 31 关节完整硬件命令。
 
-ELF3 为此分别声明 `ELF3_POLICY_JOINTS` 和 `ELF3_CONTROL_JOINTS`。目前控制器只负责与
-策略相同的 29 个关节，所以二者指向同一个不可变布局，保持零复制 fast path；将来控制器
-扩展到 31 个关节时，只扩展 `ELF3_CONTROL_JOINTS`，模型类仍引用固定 29 维的
-`ELF3_POLICY_JOINTS`。
+`policies/joints.py` 中的 `ELF3_POLICY_JOINTS` 只固定旧模型的 29 维契约；完整 Robot
+Layout 直接来自首个合法的 `ActuatorStates.name`。因此机器人增加两个关节不会改变旧模型
+的输入宽度。新 31 关节模型只需声明自己的 31 关节 observation/action layout。
 
-框架提供两条明确路径：
+旧模型没有输出的新关节必须在平台类配置中给出固定安全目标：
 
 ```python
 from bxi_example_py_elf3.framework.joints import (
-    ExactJointTargetAssembler,
-    PartialJointTargetAssembler,
+    JointCommandDefaults,
+    JointDefault,
 )
 
-# 只允许同一组关节，顺序可以不同。
-complete = ExactJointTargetAssembler(control_layout).compose(policy_output.joints)
-
-# 允许子集，但剩余关节必须来自调用者明确提供的完整 fallback。
-complete = PartialJointTargetAssembler(control_layout).compose(
-    policy_output.joints,
-    fallback=hold_or_other_controller_target,
+ROBOT_COMMAND_DEFAULTS = JointCommandDefaults(
+    {
+        "left_gripper_joint": JointDefault(position=0.0, kp=20.0, kd=0.5),
+        "right_gripper_joint": JointDefault(position=0.0, kp=20.0, kd=0.5),
+    }
 )
 ```
 
-禁止默认补零、默认沿用上帧或忽略额外关节，因为这些选择代表不同的控制所有权和安全
-语义。运行时状态机目前只接受完整 Control Layout。
+把它传给 `RobotControlRuntime(command_defaults=ROBOT_COMMAND_DEFAULTS)`。状态和策略产生的
+`MotorFrame` 保留自己的自然布局；`JointCommandResolver` 在该布局第一次出现时完成以下
+工作：
+
+1. 检查模型是否输出了机器人不存在的关节。
+2. 为 Robot Layout 中缺失的关节查找显式默认目标。
+3. 编译 source→robot 数字索引并缓存。
+4. 控制周期只向长期复用的完整输出缓冲写入，不查名称、不申请数组。
+
+若缺少任一默认项，首次绑定立即报错。不能静默补零、沿用上帧或忽略额外关节，因为这些
+行为代表不同的控制所有权和安全语义。
+
+Transition 也先把源状态和目标状态各自解析到完整 Robot Layout，再执行插值。因此从
+31 关节状态切到旧 29 关节状态时，新增关节会从源状态平滑过渡到显式默认目标，而不是
+在切换开始时突跳。
 
 ## 输出到 ROS 或固定顺序硬件
 
 携带名称的消息无需强制变成硬件固定顺序：
 
 ```python
-encoder = NamedJointCommandEncoder()
-target = encoder.encode(output.joints, required_layout=control_layout)
-publish(names=target.layout.names, position=target.position)
+publish(names=frame.layout.names, position=frame.qpos)
 ```
 
-默认要求完整关节集合。只有下游协议确实支持局部关节命令时才显式开启：
+框架最终返回的 `MotorFrame` 已经是完整 Robot Layout。只有绕过状态机、直接处理
+`PolicyOutput` 且下游协议确实支持局部命令时，才使用：
 
 ```python
 encoder = NamedJointCommandEncoder(supports_partial=True)
@@ -283,7 +307,7 @@ encoder = NamedJointCommandEncoder(supports_partial=True)
 
 ```python
 encoder = FixedOrderJointCommandEncoder(hardware_layout)
-hardware_target = encoder.encode(output.joints)
+hardware_target = encoder.encode(policy_output.joints)
 ```
 
 encoder 在 source layout 首次出现时编译索引，之后复用输出数组。
@@ -346,10 +370,11 @@ BXI_RKNN_CONVERT_ON_LOAD='{
 
 1. `JointLayout` 和映射只在启动、首次绑定或消息名称顺序变化时创建。
 2. 相同 observation layout 使用零复制 fast path；不同布局使用 `np.take(..., out=...)`。
-3. `InferenceFrame`、`PolicyOutput`、输入字典、输入数组、历史存储和目标数组长期复用。
-4. 不在控制周期创建 Session、`InferRequest`、深拷贝或按名称执行 `list.index()`。
-5. ONNX Runtime 使用 I/O Binding；OpenVINO 使用持久 InferRequest 和共享输入 Tensor。
-6. 监控默认关闭，关闭时不读取性能时钟。
+3. 状态输出布局第一次出现时编译命令映射；后续只写预分配的完整 Robot Frame。
+4. `InferenceFrame`、`PolicyOutput`、输入字典、输入数组、历史存储和目标数组长期复用。
+5. 不在控制周期创建 Session、`InferRequest`、深拷贝或按名称执行 `list.index()`。
+6. ONNX Runtime 使用 I/O Binding；OpenVINO 使用持久 InferRequest 和共享输入 Tensor。
+7. 监控默认关闭，关闭时不读取性能时钟。
 
 ## 验证与 benchmark
 
@@ -360,6 +385,8 @@ python3 tools/benchmark/backend_benchmark.py --quick
 # 策略级 Git 基线、分位延迟和 Python allocation
 python3 tools/benchmark/inference_benchmark.py --baseline-ref HEAD
 
+# 31→29 观测映射、29→31 默认补齐、31 关节重排和完整布局 fast path
+python3 tools/benchmark/joint_mapping_benchmark.py
 ```
 
 跨平台对比时保持模型、warmup、iterations、电源模式和 CPU 负载一致。报告目录

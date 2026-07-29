@@ -9,16 +9,16 @@ Transition 描述从状态机收到切换请求到目标状态正式进入之间
 ```python
 class SinWaveState(RobotControlState, EntryFrameProvider, RunningFrameProvider):
     def get_entry_frame(self, ctx):
-        return self._motor_frame(
-            ctx.pos_last, ctx.kp_last, ctx.kd_last
-        )
+        last = ctx.last_motor_frame
+        return self._motor_frame(ctx, last.qpos, last.kp, last.kd)
 
     def sample_running_frame(self, ctx, dt, *, advance):
         next_elapsed = self.elapsed + dt if advance else self.elapsed
         qpos = self._calculate_qpos(ctx, next_elapsed)
         if advance:
             self.elapsed = next_elapsed
-        return self._motor_frame(qpos, ctx.kp_last, ctx.kd_last)
+        last = ctx.last_motor_frame
+        return self._motor_frame(ctx, qpos, last.kp, last.kd)
 
     def on_update(self, ctx, dt):
         self._apply_frame(
@@ -38,11 +38,13 @@ transition_profiles:
     curve: smoothstep
     sample_from: true
     sample_to: true
-    advance_from: false
+    advance_from: true
     advance_to: false
 ```
 
 此共享 profile 位于系统 `elf3_state_machine.yaml`。
+
+推荐保持这组推进设置：来源状态在交接期间继续推进时间、动作历史和步态相位，目标状态则停在入口时间点。这样机器人不会在过渡期间冻结，目标也不会在正式进入前提前消费时间轴。过渡完成后，目标执行 `on_enter()`，随后才由正常控制循环开始推进。
 
 ## Mod route
 
@@ -84,12 +86,18 @@ alpha      = curve(progress)
 output     = from + (to - from) * alpha
 ```
 
+内置实现会先把两侧自然布局解析到完整 Robot Layout，再执行上述公式。因此旧 29 关节状态
+和新 31 关节状态可以互相混合；新增关节会平滑过渡到平台声明的默认目标。
+
 目标先执行 `on_prepare()`，Session 再取进入帧。过渡完成才调用源 `on_exit()` 和目标 `on_enter()`；被中断时调用目标 `on_prepare_cancel()`。
+
+同一个控制周期内会依次采样来源和目标。这里不要求两个模型并行运行；只要两次推理总耗时小于控制周期预算，串行采样具有更简单、确定性更强的状态语义。
 
 ## 常见问题
 
 - 开启 `sample_from` 时源必须实现 `RunningFrameProvider`。
 - 开启 `sample_to` 时目标必须实现 `RunningFrameProvider`。
 - 目标始终需要 `EntryFrameProvider`。
-- 动作进度跳快时检查 `advance_from/to`。
+- 默认使用 `advance_from: true`、`advance_to: false`。双方都为 `false` 会冻结两端动态输出；目标设为 `true` 则可能在正式进入前推进历史，并在 `on_enter()` 重置时产生跳变。
+- 仅当来源动作已经结束、无法继续生成有效帧时，才使用 `sample_from: false`，让过渡从开始前最后一个电机帧混合。
 - 突跳时检查进入帧和目标进入后的首帧是否一致。

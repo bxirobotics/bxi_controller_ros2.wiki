@@ -91,7 +91,7 @@ schema: 1
 id: com.example.wave
 name: 挥手示例
 version: 1.0.0
-api: ">=1,<2"
+api: ">=2,<3"
 enable: true
 entrypoint: null
 visibility: public
@@ -145,10 +145,10 @@ from bxi_example_py_elf3.framework.mod_api import PoseState
 
 class WaveState(PoseState):
     def gains(self, ctx):
-        return ctx.kp_last, ctx.kd_last
+        return ctx.last_motor_frame.kp, ctx.last_motor_frame.kd
 
     def target_position(self, ctx):
-        qpos = ctx.pos_last.copy()
+        qpos = ctx.last_motor_frame.qpos.copy()
         qpos[4] += 0.35
         return qpos
 ```
@@ -173,13 +173,14 @@ from bxi_example_py_elf3.framework.mod_api import ProceduralState
 
 class WaveState(ProceduralState):
     def gains(self, ctx):
-        return ctx.kp_last, ctx.kd_last
+        return ctx.last_motor_frame.kp, ctx.last_motor_frame.kd
 
     def compute_frame(self, ctx, elapsed):
-        qpos = ctx.pos_last.copy()
-        qpos[4] += 0.35
-        qpos[5] += 0.25 * math.sin(2.0 * math.pi * 0.7 * elapsed)
-        return self.frame(ctx, qpos)
+        last = ctx.last_motor_frame
+        frame = self.frame(ctx, last.qpos)
+        frame.qpos[4] += 0.35
+        frame.qpos[5] += 0.25 * math.sin(2.0 * math.pi * 0.7 * elapsed)
+        return frame
 ```
 
 `self.frame(ctx, qpos)` 会调用当前状态的 `gains(ctx)`；框架不再提供与具体机器人耦合的全局增益。这里明确沿用上一控制帧的 kp/kd。需要从零力矩状态进入或使用特殊增益时，应让状态返回自身经过验证的 kp/kd，也可传 `self.frame(ctx, qpos, kp=..., kd=...)`。
@@ -215,15 +216,16 @@ class WaveState(ProceduralState[WaveParams]):
     Params = WaveParams
 
     def gains(self, ctx):
-        return ctx.kp_last, ctx.kd_last
+        return ctx.last_motor_frame.kp, ctx.last_motor_frame.kd
 
     def compute_frame(self, ctx, elapsed):
-        qpos = ctx.pos_last.copy()
-        qpos[self.params.shoulder] += self.params.shoulder_offset
-        qpos[self.params.elbow] += self.params.amplitude * math.sin(
+        last = ctx.last_motor_frame
+        frame = self.frame(ctx, last.qpos)
+        frame.qpos[self.params.shoulder] += self.params.shoulder_offset
+        frame.qpos[self.params.elbow] += self.params.amplitude * math.sin(
             2.0 * math.pi * self.params.frequency * elapsed
         )
-        return self.frame(ctx, qpos)
+        return frame
 ```
 
 只在 `mod.yaml` 的 `states.wave` 下增加：
@@ -285,7 +287,7 @@ class WaveState(PolicyState[WavePolicy]):
     Params = WaveParams
 
     def gains(self, ctx):
-        return ctx.kp_last, ctx.kd_last
+        return ctx.last_motor_frame.kp, ctx.last_motor_frame.kd
 
     def create_policy(self, ctx):
         return WavePolicy(self.params)
@@ -294,10 +296,10 @@ class WaveState(PolicyState[WavePolicy]):
         policy.reset()
 
     def policy_entry_position(self, ctx, policy):
-        return ctx.pos_last.copy()
+        return ctx.last_motor_frame.qpos.copy()
 
     def infer_position(self, ctx, policy, dt, *, advance):
-        return policy.infer(ctx.pos_last, dt, advance)
+        return policy.infer(ctx.last_motor_frame.qpos, dt, advance)
 ```
 
 `PolicyState` 会惰性调用 `create_policy()`；策略提供框架标准的 `inference_step/infer_step` 时在 `on_prepare()` 使用节点预热器，并保证 `advance=False` 传给策略。特殊模型可覆盖 `preheat_policy()`。以后把 `WavePolicy` 换成 ONNX/Torch 推理器时，状态图无需变化。
@@ -358,9 +360,10 @@ class WaveState(RobotControlState, EntryFrameProvider, RunningFrameProvider):
         self.elapsed = 0.0
 
     def _calculate(self, ctx, elapsed):
-        qpos = ctx.pos_last.copy()
+        last = ctx.last_motor_frame
+        qpos = last.qpos.copy()
         # 在这里可以读取传感器、做 IK、MPC、滤波或任意业务计算。
-        return self._motor_frame(qpos, ctx.kp_last, ctx.kd_last)
+        return self._motor_frame(ctx, qpos, last.kp, last.kd)
 
     def get_entry_frame(self, ctx):
         return self._calculate(ctx, 0.0)
@@ -433,13 +436,13 @@ class WaveState(PolicyState[WaveProfile]):
         self.elapsed = 0.0
 
     def gains(self, ctx):
-        return ctx.kp_last, ctx.kd_last
+        return ctx.last_motor_frame.kp, ctx.last_motor_frame.kd
 
     def reset_policy(self, ctx, profile):
         self.elapsed = 0.0
 
     def policy_entry_position(self, ctx, profile):
-        qpos = ctx.pos_last.copy()
+        qpos = ctx.last_motor_frame.qpos.copy()
         qpos[profile.shoulder] += profile.shoulder_offset
         return qpos
 
@@ -552,13 +555,15 @@ class PoseGainBlend(SingleClassTransition):
 
     def on_start(self, ctx, from_state, to_state):
         self.start = MotorFrame.create(
-            ctx.control_layout,
-            ctx.pos_last,
-            ctx.kp_last,
-            ctx.kd_last,
+            ctx.robot_layout,
+            ctx.last_motor_frame.qpos,
+            ctx.last_motor_frame.kp,
+            ctx.last_motor_frame.kd,
         )
-        self.target = require_entry_frame_provider(to_state).get_entry_frame(ctx)
-        self.output = MotorFrame.empty(ctx.control_layout)
+        natural_target = require_entry_frame_provider(to_state).get_entry_frame(ctx)
+        self.target = MotorFrame.empty(ctx.robot_layout)
+        ctx.resolve_motor_frame(natural_target, self.target)
+        self.output = MotorFrame.empty(ctx.robot_layout)
 
     def apply(self, ctx, dt, progress):
         if self.start is None or self.target is None or self.output is None:

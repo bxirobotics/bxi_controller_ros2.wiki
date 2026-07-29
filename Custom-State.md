@@ -14,8 +14,9 @@ from bxi_example_py_elf3.framework.mod_api import RobotControlContext, RobotCont
 
 class HoldState(RobotControlState):
     def on_update(self, ctx: RobotControlContext, dt: float) -> None:
+        last = ctx.last_motor_frame
         ctx.set_motor_target(
-            self._motor_frame(ctx, ctx.pos_last, ctx.kp_last, ctx.kd_last)
+            self._motor_frame(ctx, last.qpos, last.kp, last.kd)
         )
 ```
 
@@ -39,7 +40,7 @@ schema: 1
 id: com.example.hold
 name: 保持姿态
 version: 1.0.0
-api: ">=1,<2"
+api: ">=2,<3"
 enable: true
 entrypoint: null
 visibility: public
@@ -63,10 +64,10 @@ from bxi_example_py_elf3.framework.mod_api import PoseState
 
 class HoldState(PoseState):
     def gains(self, ctx):
-        return ctx.kp_last, ctx.kd_last
+        return ctx.last_motor_frame.kp, ctx.last_motor_frame.kd
 
     def target_position(self, ctx):
-        return ctx.pos_last
+        return ctx.last_motor_frame.qpos
 ```
 
 `PoseState` 的 `on_update()` 内部会调用 `target_position()` 和状态自己的 `gains()`，把结果
@@ -103,7 +104,7 @@ schema: 1
 id: com.example.hold
 name: 保持姿态
 version: 1.0.0
-api: ">=1,<2"
+api: ">=2,<3"
 enable: true
 entrypoint: plugin:create_mod
 visibility: public
@@ -145,7 +146,7 @@ routes:
 | `on_enter(ctx)` | 成为当前状态后 | 重置播放进度和状态私有变量 |
 | `on_update(ctx, dt)` | 当前状态每个控制周期 | 生成电机输出 |
 | `on_action(ctx, name)` | `actions` 规则触发时 | 执行动作并返回是否处理 |
-| `on_exit(ctx)` | 成功切出时 | 默认保存上一个状态电机帧 |
+| `on_exit(ctx)` | 成功切出时 | 释放状态运行期资源或记录业务状态；默认无操作 |
 | `on_unbind(ctx)` | 节点关闭 | 释放 `on_bind` 创建的资源 |
 
 不要在 `__init__()` 中访问 ROS node 上下文；构造阶段只有工厂依赖和清单参数。
@@ -215,10 +216,12 @@ states:
 ```python
 class HoldState(RobotControlState, EntryFrameProvider):
     def get_entry_frame(self, ctx: RobotControlContext) -> MotorFrame:
+        last = ctx.last_motor_frame
         return self._motor_frame(
-            ctx.pos_last,
-            ctx.kp_last,
-            ctx.kd_last,
+            ctx,
+            last.qpos,
+            last.kp,
+            last.kd,
         )
 ```
 
@@ -227,7 +230,8 @@ class HoldState(RobotControlState, EntryFrameProvider):
 ```python
 def sample_running_frame(self, ctx, dt, *, advance):
     qpos = self._calculate(ctx, dt, advance=advance)
-    return self._motor_frame(qpos, ctx.kp_last, ctx.kd_last)
+    last = ctx.last_motor_frame
+    return self._motor_frame(ctx, qpos, last.kp, last.kd)
 ```
 
 `advance=False` 必须是观察操作，不应推进 timestep 或 history。普通 `on_update()` 可用 `_apply_frame()` 发布采样结果。

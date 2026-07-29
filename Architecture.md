@@ -18,9 +18,11 @@
   -> BxiExample 按消息关节名采集 RobotObservation 并排队 raw events
   -> RobotControlRuntime 的独立控制线程
        -> BxiExample.snapshot_control_inputs()
+       -> 首帧建立完整 Robot Layout
        -> RobotControlFramework 内的 RemoteEventAdapter / RobotStateMachine
-       -> Transition / RobotControlState
-       -> MotorFrame
+       -> RobotControlState 输出自己的 29/31/N 自然 MotorFrame
+       -> JointCommandResolver 补齐完整 Robot Layout
+       -> Transition 在完整布局上插值
        -> BxiExample.publish_motor_frame()
   -> BxiExample 将 MotorFrame 转换为 ActuatorCmds
   -> 机器人硬件
@@ -67,18 +69,18 @@ src/bxi_example_py_elf3/
   bxi_example_py_elf3/
     framework/                       # 与 ELF3 部署代码分离的可移植运控框架
       inference/                     # 后端、历史帧、策略契约和推理运行时
-      joints/                        # 具名关节布局、映射、标定和目标合成
+      joints/                        # 具名布局、默认目标、解析器、映射与标定
       platform/                      # 机器人接入协议、关节 I/O 和控制 Runtime
       mod_api/                       # 面向 Mod 作者的公共 API
       runtime/                       # 状态机、加载器、调度器和控制内核
       transitions/                   # 通用 Transition
     policies/                        # ELF3 内置推理策略
+      joints.py                     # 模型关节契约与策略内部顺序
       normal.py
       amp.py
       beyondmimic.py
       depth.py
-    joints.py                        # ELF3 关节布局
-    bxi_example_demo.py             # ELF3 ROS/硬件适配层（保留的原入口）
+    bxi_example_demo.py             # ELF3 ROS 适配层及平台默认目标
     bxi_example_mjlab.py            # 原 MJLab 示例入口
 ```
 
@@ -93,6 +95,11 @@ src/bxi_example_py_elf3/
 | `StateBuildContext` | 为状态工厂提供名称、稳定 state id 和强类型参数读取 |
 | `RobotStateMachine` | 处理事件、延迟、过渡、状态生命周期和图导出 |
 | `RemoteEventAdapter` | 把 `MotionCommands` 槽位变化转成 Mod 事件 |
+| `JointCommandResolver` | 将状态自然输出按名称解析成完整 Robot Layout；映射仅编译一次 |
+
+Robot Layout 不再由固定的 29 关节常量传给 Runtime。具名消息的首个合法完整快照决定当前
+机器人是 29、31 还是 N 个关节；策略类自己的 `PolicyJointContract` 仍固定模型输入输出，
+二者互不改写。旧模型缺失的新增关节由平台 `JointCommandDefaults` 显式提供目标。
 
 Mod 只能依赖 `bxi_example_py_elf3.framework.mod_api`；`BxiExample` 通过
 `framework.platform.RobotControlRuntime` 使用运控内核，不再自己组装调度器、loader、

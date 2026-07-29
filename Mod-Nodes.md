@@ -41,7 +41,7 @@ Mod API 1.2 支持三种节点运行时，同时复用相同的生命周期、�
 - `ros`：通过 ament index 查找已安装 ROS 2 包中的可执行文件，行为等价于
   `ros2 run`。
 
-使用 `executable` 或 `ros` 的 Mod 应声明 `api: ">=1.2,<2"`。
+使用 `executable` 或 `ros` 的 Mod 应声明当前公共 API 范围 `api: ">=2,<3"`。
 
 ## 公共格式
 

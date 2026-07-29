@@ -61,21 +61,12 @@ class CustomerWalkState(
         )
 
     def get_entry_frame(self, ctx):
-        return self._motor_frame(
-            self.policy.target_dof_pos,
-            self.policy.kps,
-            self.policy.kds,
-        )
+        return self._motor_frame_from_target(ctx, self.policy.output.joints)
 
     def sample_running_frame(self, ctx, dt, *, advance):
-        qpos, _ = self.policy.inference_step(
-            ctx.current_q,
-            ctx.current_dq,
-            ctx.current_quat_wxyz,
-            ctx.current_omega,
-            self.get_cmd_vel(ctx),
-        )
-        return self._motor_frame(qpos, self.policy.kps, self.policy.kds)
+        self.get_cmd_vel(ctx)
+        output = self.policy.step(ctx.inference_frame, dt, advance=advance)
+        return self._motor_frame_from_target(ctx, output.joints)
 
     def on_update(self, ctx, dt):
         if ctx.is_orientation_unsafe(ctx.current_quat_xyzw):

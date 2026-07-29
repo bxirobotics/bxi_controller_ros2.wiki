@@ -52,10 +52,10 @@ class PoseHoldTransition(SingleClassTransition):
 
     def on_start(self, ctx, from_state, to_state):
         self._frame = MotorFrame.create(
-            ctx.control_layout,
-            ctx.pos_last,
-            ctx.kp_last,
-            ctx.kd_last,
+            ctx.robot_layout,
+            ctx.last_motor_frame.qpos,
+            ctx.last_motor_frame.kp,
+            ctx.last_motor_frame.kd,
         )
 
     def apply(self, ctx: RobotControlContext, dt: float, progress: float):
@@ -118,6 +118,10 @@ reader.finish()
 ## Plan、Session 和状态能力
 
 多数插件继承 `SingleClassTransition`：配置编译得到 plan 原型，每次切换浅复制为独立 Session。运行数据在 `on_start()` 初始化，`apply()` 每帧输出。
+
+状态的自然输出可能是 29、31 或任意 N 个关节。要对两端做数值混合，先分别创建完整缓冲并
+调用 `ctx.resolve_motor_frame(natural_frame, full_frame)`；只有完整 Robot Layout 的数组才能
+直接插值。仅保持 `ctx.last_motor_frame` 的 Transition 不需要解析。
 
 目标需要进入帧时：
 

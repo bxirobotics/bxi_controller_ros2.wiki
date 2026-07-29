@@ -47,13 +47,15 @@ class PoseGainBlendTransition(SingleClassTransition):
 
     def on_start(self, ctx, from_state, to_state):
         self._start = MotorFrame.create(
-            ctx.control_layout,
-            ctx.pos_last,
-            ctx.kp_last,
-            ctx.kd_last,
+            ctx.robot_layout,
+            ctx.last_motor_frame.qpos,
+            ctx.last_motor_frame.kp,
+            ctx.last_motor_frame.kd,
         )
-        self._target = require_entry_frame_provider(to_state).get_entry_frame(ctx)
-        self._output = MotorFrame.empty(ctx.control_layout)
+        natural_target = require_entry_frame_provider(to_state).get_entry_frame(ctx)
+        self._target = MotorFrame.empty(ctx.robot_layout)
+        ctx.resolve_motor_frame(natural_target, self._target)
+        self._output = MotorFrame.empty(ctx.robot_layout)
 
     def apply(self, ctx, dt, progress):
         if self._start is None or self._target is None or self._output is None:
@@ -99,9 +101,8 @@ def create_mod(ctx):
 ```python
 class SinWaveState(RobotControlState, EntryFrameProvider):
     def get_entry_frame(self, ctx):
-        return self._motor_frame(
-            ctx.pos_last, ctx.kp_last, ctx.kd_last
-        )
+        last = ctx.last_motor_frame
+        return self._motor_frame(ctx, last.qpos, last.kp, last.kd)
 ```
 
 ## 4. 清单 profile 和 route

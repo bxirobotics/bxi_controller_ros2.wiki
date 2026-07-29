@@ -2,6 +2,9 @@
 
 Mod 代码只应依赖 `bxi_example_py_elf3.framework.mod_api`。该包是面向客户的稳定扩展边界；`bxi_example_py_elf3.framework.runtime` 是控制器内部实现，不保证跨版本兼容。
 
+当前 API 版本为 `2.0.0`。Mod 清单应声明 `api: ">=2,<3"`。2.0 直接采用动态 Robot
+Layout 和自然状态输出，不保留 1.x 的 `control_layout/current_q/pos_last` 兼容字段。
+
 ## 最常用入口
 
 ```python
@@ -35,18 +38,27 @@ from bxi_example_py_elf3.framework.mod_api import (
 
 | 能力 | 主要成员 |
 | --- | --- |
-| 本周期观测 | `current_q`、`current_dq`、`current_quat_xyzw/wxyz`、`current_omega` |
+| 本周期观测 | `robot_joints`、`current_quat_xyzw/wxyz`、`current_omega` |
 | 速度命令 | `current_raw_cmd_vel`、`current_cmd_vel`、`speed_profiles` |
-| 机器人结构 | `control_layout`、`dof_num`、`current_joints` |
-| 最近输出 | `pos_last`、`kp_last`、`kd_last` 和对应的 `*_last_state` |
-| 输出与切换 | `set_motor_target()`、`request_state()` |
+| 机器人结构 | `robot_layout`，由首个完整状态快照建立 |
+| 最近完整输出 | `last_motor_frame` |
+| 输出与切换 | `set_motor_target()`、`resolve_motor_frame()`、`request_state()` |
 | 模型与安全 | `preheat_model()`、`is_orientation_unsafe()` |
 | 运行信息 | 生命周期参数 `dt`，以及上下文中的 `loop_count` |
 | 日志和 ROS | `get_logger()`、`ros_node` |
 
-新状态优先读取 `current_*` 快照。`qpos`、`quat_xyzw` 等传感器缓存仍在 Protocol 中供已有状态兼容，但普通控制逻辑不需要绕过当前周期快照。
+关节状态统一从 `ctx.robot_joints.position/velocity` 读取；推理策略使用
+`ctx.inference_frame`，由策略契约自动选取关节。`on_bind()` 发生在首个机器人状态之前，
+不要在其中读取 `robot_layout`；需要该布局的缓冲应在首次 `on_enter()`、`on_update()` 或
+Transition 启动时创建。
 
-目标姿态和 kp/kd 属于状态输出语义，不属于控制上下文。状态应通过自己的参数、Resource、模型或常量构造完整 `MotorFrame`；需要保持连续时，可以明确选择 `pos_last/kp_last/kd_last`，但必须考虑来源状态是否为零力矩。
+目标姿态和 kp/kd 属于状态输出语义，不属于控制上下文。每个状态按自己的自然
+`MotorFrame.layout` 输出 29、31 或任意 N 个关节；Framework 在 `set_motor_target()` 中按名称
+解析成完整 Robot Layout。需要最近完整命令时读取 `ctx.last_motor_frame`。
+
+自定义 Transition 若要混合不同布局，必须先为两端分别创建
+`MotorFrame.empty(ctx.robot_layout)`，再调用 `ctx.resolve_motor_frame(source, output)`；不能
+直接对两个自然帧的数组做插值。
 
 需要创建自定义 ROS subscription、service 或 timer 时，使用高级出口：
 

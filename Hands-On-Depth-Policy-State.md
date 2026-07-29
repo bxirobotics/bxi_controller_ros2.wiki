@@ -474,11 +474,7 @@ def on_prepare(self, ctx, from_state):
 
 ```python
 def get_entry_frame(self, ctx):
-    return self._motor_frame(
-        self.policy.target_dof_pos,
-        self.policy.kps,
-        self.policy.kds,
-    )
+    return self._motor_frame_from_target(ctx, self.policy.output.joints)
 ```
 
 这里使用 `policy.target_dof_pos`，是因为 `on_prepare()` 已经先重置了策略，它代表深度模型可稳定进入的初始关节目标。kp/kd 也来自同一个策略，三者一起组成 Transition 所需的 `MotorFrame`。
@@ -488,16 +484,11 @@ def get_entry_frame(self, ctx):
 ### 9.5 `sample_running_frame()`：实现运行帧能力
 
 ```python
-qpos = self.policy.inference_step(
-    ctx.current_q,
-    ctx.current_dq,
-    ctx.current_quat_wxyz,
-    ctx.current_omega,
-    self.get_cmd_vel(ctx),
-    depth_image,
-    depth_frame_id=depth_frame_id,
-)
-return self._motor_frame(qpos, self.policy.kps, self.policy.kds)
+self.get_cmd_vel(ctx)
+ctx.inference_frame.depth = depth_image
+ctx.inference_frame.depth_frame_id = depth_frame_id
+output = self.policy.step(ctx.inference_frame, dt, advance=True)
+return self._motor_frame_from_target(ctx, output.joints)
 ```
 
 当 `dual_running_blend` 同时处理普通行走模型和深度行走模型时，它先分别取得两边的 `MotorFrame`，再按照过渡进度混合 qpos、kp 和 kd。状态不直接读取摇杆，而是通过 `get_cmd_vel()` 使用清单指定的速度 profile。

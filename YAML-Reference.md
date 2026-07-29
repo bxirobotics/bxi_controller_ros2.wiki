@@ -132,7 +132,7 @@ Transition 是源状态与目标状态之间的切换策略，决定切换期间
 | `id` | 是 | 全局唯一、带命名空间的 Mod id |
 | `name` | 是 | 面向用户的非空 Mod 名称 |
 | `version` | 是 | 数字点版本，如 `1.0.0` |
-| `api` | 是 | 兼容的框架 Mod API 版本范围，如 `">=1,<2"` |
+| `api` | 是 | 兼容的框架 Mod API 版本范围，如 `">=2,<3"` |
 | `enable` | 是 | 是否启用此 Mod，必须是布尔值 |
 | `entrypoint` | 是 | 高级插件的 `module:function`；约定式加载显式写 `null` |
 | `visibility` | 是 | `public` 或发布工具识别的 `protected` |
@@ -155,7 +155,7 @@ schema: 1
 id: com.example.wave
 name: 挥手示例
 version: 1.0.0
-api: ">=1,<2"
+api: ">=2,<3"
 enable: true
 entrypoint: null
 visibility: public

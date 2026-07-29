@@ -22,7 +22,7 @@ schema: 1
 id: com.example.wave
 name: 挥手示例
 version: 1.0.0
-api: ">=1,<2"
+api: ">=2,<3"
 enable: true
 entrypoint: null
 visibility: public
@@ -208,7 +208,7 @@ Mod 的 `assets/` 内存在的文件。预加载失败会直接阻止框架启�
 声明可兼容的框架 API 范围：
 
 ```yaml
-api: ">=1,<2"
+api: ">=2,<3"
 ```
 
 `requires` 支持字符串和带版本约束的对象：

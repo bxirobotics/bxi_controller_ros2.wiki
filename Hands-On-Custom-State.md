@@ -51,7 +51,7 @@ from bxi_example_py_elf3.framework.mod_api import ProceduralState
 
 @dataclass(frozen=True)
 class SinWaveParams:
-    joint: int = 4
+    joint: str = "left_knee_pitch"
     amplitude: float = 0.25
     frequency: float = 0.5
 
@@ -59,15 +59,22 @@ class SinWaveParams:
 class SinWaveState(ProceduralState[SinWaveParams]):
     Params = SinWaveParams
 
+    def __init__(self, name, state_id, params=None):
+        super().__init__(name, state_id, params)
+        self._joint_index = None
+
     def gains(self, ctx):
-        return ctx.kp_last, ctx.kd_last
+        return ctx.last_motor_frame.kp, ctx.last_motor_frame.kd
 
     def compute_frame(self, ctx, elapsed):
-        qpos = ctx.pos_last.copy()
-        qpos[self.params.joint] += self.params.amplitude * math.sin(
+        if self._joint_index is None:
+            self._joint_index = ctx.robot_layout.index(self.params.joint)
+        last = ctx.last_motor_frame
+        frame = self.frame(ctx, last.qpos)
+        frame.qpos[self._joint_index] += self.params.amplitude * math.sin(
             2.0 * math.pi * self.params.frequency * elapsed
         )
-        return self.frame(ctx, qpos)
+        return frame
 ```
 
 `ProceduralState` 已经实现进入帧、运行帧、时间重置和正常电机输出。`advance=False` 由基类保证不推进 `elapsed`。这里显式选择沿用上一控制帧的 kp/kd，因此本教程只从正常受控状态进入；如果状态可从零力矩模式进入，必须提供自己的非零安全增益。
@@ -81,7 +88,7 @@ schema: 1
 id: com.example.sin_wave
 name: 正弦摆动
 version: 1.0.0
-api: ">=1,<2"
+api: ">=2,<3"
 enable: true
 entrypoint: null
 visibility: public
@@ -106,7 +113,7 @@ states:
     group: Customer
     icon: waves
     params:
-      joint: 4
+      joint: left_knee_pitch
       amplitude: 0.25
       frequency: 0.5
 

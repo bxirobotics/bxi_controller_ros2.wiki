@@ -34,45 +34,40 @@ ELF3 状态，整理成框架观测，再把框架输出转换成 ELF3 电机命
 消息转换不能让为另一种机构训练的模型安全工作。只要关节拓扑、默认姿态、传感器语义或
 控制频率改变，就必须重新确认策略契约，必要时重新训练模型和调整 Mod 参数。
 
-## 三个关节布局不要混为一谈
+## 三类关节布局不要混为一谈
 
 接入新机器人时至少要区分：
 
 ```text
-State Layout      机器人实际返回的全部状态关节，例如 31 个
-Control Layout    BXI 状态机本次负责控制的关节，例如 29 个
+Robot Layout      机器人实际返回并最终接收命令的全部关节，例如 31 个
+Policy Layout     每个模型在类中声明的 observation/action 关节，例如 29 个
 Hardware Layout   无名称硬件接口规定的固定数组顺序，可选
 ```
 
-策略还会在类中声明自己的 observation/action layout。它们不要求与上述布局顺序一致：
-`JointPolicy` 首次绑定时按名称编译索引，之后热路径只使用缓存映射。如果输入对象与策略
-布局是同一个 `JointLayout`，则直接走零复制路径。
+具名状态平台不需要在代码里重复声明 Robot Layout。`NamedJointStateSource()` 以首个合法
+消息的完整名称集合建立它；Framework 首次收到快照时锁定该布局。策略布局不要求与 Robot
+Layout 等长或同序：`JointPolicy` 首次绑定时按名称编译索引，之后只使用缓存映射。
 
-可以在新适配器源码里直接声明目标机器人的布局：
+平台只需要声明旧策略没有输出的关节应收到什么安全目标：
 
 ```python
-from bxi_example_py_elf3.framework.joints import JointLayout
-
-
-MY_CONTROL_JOINTS = JointLayout(
-    (
-        "left_hip_pitch",
-        "left_knee_pitch",
-        "right_hip_pitch",
-        "right_knee_pitch",
-    ),
-    label="my robot control",
+from bxi_example_py_elf3.framework.joints import (
+    JointCommandDefaults,
+    JointDefault,
 )
 
-MY_STATE_JOINTS = JointLayout(
-    MY_CONTROL_JOINTS.names + ("left_gripper", "right_gripper"),
-    label="my robot full state",
+
+MY_COMMAND_DEFAULTS = JointCommandDefaults(
+    {
+        "left_gripper": JointDefault(position=0.0, kp=20.0, kd=0.5),
+        "right_gripper": JointDefault(position=0.0, kp=20.0, kd=0.5),
+    }
 )
 ```
 
-这里状态有 6 个关节，运控框架只控制其中 4 个。Framework 会从状态布局中按名称取出
-Control Layout，不要求输入数组先手工裁成 4 维。额外的夹爪必须由另一个明确的控制器
-负责；框架不会为它们静默补零或沿用上一帧。
+例如 Robot Layout 有 31 个关节而旧模型只输出 29 个，解析器会按名称覆盖 29 个模型目标，
+再用这里的两个默认目标形成完整 31 维命令。若默认项缺失、模型包含机器人不存在的名称，
+首次绑定会直接失败。新 31 关节模型输出完整布局时不会读取这些默认项。
 
 ## 平台适配器的三个必需方法
 
@@ -174,7 +169,11 @@ from sensor_msgs.msg import Imu, JointState
 
 from my_robot_msgs.msg import NamedJointCommand  # 替换成自己的消息
 
-from bxi_example_py_elf3.framework.joints import JointLayout, JointStateBuffer
+from bxi_example_py_elf3.framework.joints import (
+    JointCommandDefaults,
+    JointDefault,
+    JointStateBuffer,
+)
 from bxi_example_py_elf3.framework.mod_api import MotorFrame
 from bxi_example_py_elf3.framework.platform import (
     NamedJointStateSource,
@@ -186,13 +185,10 @@ from bxi_example_py_elf3.framework.runtime.state_machine import (
 )
 
 
-MY_CONTROL_JOINTS = JointLayout(
-    ("joint_a", "joint_b", "joint_c"),
-    label="my robot control",
-)
-MY_STATE_JOINTS = JointLayout(
-    ("joint_a", "joint_b", "joint_c", "gripper_joint"),
-    label="my robot state",
+MY_COMMAND_DEFAULTS = JointCommandDefaults(
+    {
+        "gripper_joint": JointDefault(position=0.0, kp=15.0, kd=0.4),
+    }
 )
 
 
@@ -204,7 +200,7 @@ class MyRobotAdapter(Node):
         self._events: deque[str] = deque()
 
         # 回调写入区：消息名称顺序变化时自动重新编译映射。
-        self._latest_joints = NamedJointStateSource(MY_STATE_JOINTS)
+        self._latest_joints = NamedJointStateSource()
         self._joint_received = False
         self._imu_received = False
         self._joint_update_at = 0.0
@@ -215,18 +211,12 @@ class MyRobotAdapter(Node):
         self._latest_command = np.zeros(3, dtype=np.float32)
 
         # 控制周期快照区：对象和数组身份从启动到关闭保持不变。
-        self._snapshot_joints = JointStateBuffer(MY_STATE_JOINTS)
+        self._snapshot_joints: JointStateBuffer | None = None
         self._snapshot_quat_xyzw = np.zeros(4, dtype=np.float64)
         self._snapshot_quat_wxyz = np.zeros(4, dtype=np.float64)
         self._snapshot_omega = np.zeros(3, dtype=np.float64)
         self._snapshot_command = np.zeros(3, dtype=np.float32)
-        self._observation = RobotObservation(
-            joints=self._snapshot_joints.view,
-            quat_xyzw=self._snapshot_quat_xyzw,
-            quat_wxyz=self._snapshot_quat_wxyz,
-            omega=self._snapshot_omega,
-            raw_cmd_vel=self._snapshot_command,
-        )
+        self._observation: RobotObservation | None = None
 
         self._joint_sub = self.create_subscription(
             JointState, "/my_robot/joint_states", self._joint_callback, 1
@@ -245,7 +235,7 @@ class MyRobotAdapter(Node):
         self.runtime = RobotControlRuntime(
             config,
             built_in_mod_root=share / "mods",
-            control_layout=MY_CONTROL_JOINTS,
+            command_defaults=MY_COMMAND_DEFAULTS,
             ros_node=self,
             platform=self,
             logger=self.get_logger(),
@@ -317,6 +307,15 @@ class MyRobotAdapter(Node):
     ) -> tuple[RobotObservation, tuple[str, ...]]:
         with self._lock:
             latest = self._latest_joints.view
+            if self._snapshot_joints is None:
+                self._snapshot_joints = JointStateBuffer(latest.layout)
+                self._observation = RobotObservation(
+                    joints=self._snapshot_joints.view,
+                    quat_xyzw=self._snapshot_quat_xyzw,
+                    quat_wxyz=self._snapshot_quat_wxyz,
+                    omega=self._snapshot_omega,
+                    raw_cmd_vel=self._snapshot_command,
+                )
             self._snapshot_joints.update(
                 latest.position,
                 latest.velocity,
@@ -328,6 +327,7 @@ class MyRobotAdapter(Node):
             np.copyto(self._snapshot_command, self._latest_command)
             events = tuple(self._events)
             self._events.clear()
+        assert self._observation is not None
         return self._observation, events
 
     def publish_motor_frame(self, frame: MotorFrame) -> None:
@@ -380,8 +380,8 @@ def main() -> None:
         rclpy.try_shutdown()
 ```
 
-上例为了展示接线仍加载 ELF3 状态图。真正的 3 关节机器人不能直接运行 ELF3 的 29 关节
-策略；必须换成与 `MY_CONTROL_JOINTS` 匹配的 Mod、参数和模型。
+上例为了展示接线仍加载 ELF3 状态图。关节名称或机构不兼容的机器人不能直接运行 ELF3
+策略；必须换成与自身 Policy Layout 匹配的 Mod、参数和模型。
 
 ## 固定数组硬件：显式重排和标定
 
@@ -402,10 +402,14 @@ HARDWARE_JOINTS = JointLayout(
     ("joint_c", "joint_a", "joint_b"),
     label="vendor fixed order",
 )
+ROBOT_JOINTS = JointLayout(
+    ("joint_a", "joint_b", "joint_c"),
+    label="robot semantic order",
+)
 
 # source=框架输出，target=硬件顺序；只允许完全相同的关节集合。
-control_to_hardware = CompiledJointMap.compile(
-    MY_CONTROL_JOINTS,
+robot_to_hardware = CompiledJointMap.compile(
+    ROBOT_JOINTS,
     HARDWARE_JOINTS,
     require_exact=True,
 )
@@ -422,18 +426,18 @@ hardware_kd = np.empty(HARDWARE_JOINTS.dof_num, dtype=np.float32)
 
 
 def publish_motor_frame(frame):
-    if frame.layout != MY_CONTROL_JOINTS:
-        raise ValueError("unexpected control layout")
-    control_to_hardware.map_into(frame.qpos, semantic_q)
+    if frame.layout.names != ROBOT_JOINTS.names:
+        raise ValueError("unexpected robot layout")
+    robot_to_hardware.map_into(frame.qpos, semantic_q)
     calibration.position_to_hardware_into(semantic_q, hardware_q)
-    control_to_hardware.map_into(frame.kp, hardware_kp)
-    control_to_hardware.map_into(frame.kd, hardware_kd)
+    robot_to_hardware.map_into(frame.kp, hardware_kp)
+    robot_to_hardware.map_into(frame.kd, hardware_kd)
     vendor_sdk.send_pd(hardware_q, hardware_kp, hardware_kd)
 ```
 
-输入做严格逆过程：先将硬件固定顺序数组标定到语义坐标，再以
-`JointStateView(HARDWARE_JOINTS, ...)` 交给 Framework。Framework 会继续按名称映射到
-Control Layout。`direction` 只能是 `+1/-1`；`zero_offset` 和位置使用同一角度单位。
+输入做严格逆过程：先将硬件固定顺序数组标定并重排到 `ROBOT_JOINTS`，再以
+`JointStateView(ROBOT_JOINTS, ...)` 交给 Framework。Framework 会继续按名称映射到各策略
+的 observation layout。`direction` 只能是 `+1/-1`；`zero_offset` 和位置使用同一角度单位。
 
 如果直接处理 `PolicyOutput.joints` 而不是最终 `MotorFrame`，可使用：
 
@@ -449,17 +453,17 @@ Control Layout。`direction` 只能是 `+1/-1`；`zero_offset` 和位置使用�
 
 当前 ELF3 适配层会读取 `ActuatorStates.name`，以首个合法消息的完整名称集合建立 State
 Layout；后续即使消息顺序变化，也会按名称写入同一稳定缓冲。它不会用消息布局改写策略
-契约。`ELF3_POLICY_JOINTS` 固定描述现有模型的 29 维输入输出，
-`ELF3_CONTROL_JOINTS` 则描述状态机当前拥有的控制关节。
+契约。`policies/joints.py` 中的 `ELF3_POLICY_JOINTS` 固定描述现有模型的 29 维输入
+输出；Robot Layout 则保持消息中的完整 N 个关节。
 
-29 关节动作不能自动成为 31 关节完整控制命令，因为剩余两个关节由谁控制并不明确：
+每个状态产生自己的自然 `MotorFrame.layout`。旧 29 关节状态通过
+`JointCommandResolver` 与平台的 `JointCommandDefaults` 合成完整 31 维目标；新 31 关节
+状态直接覆盖完整布局；任意子集模型也使用同一机制。默认目标按关节名声明，缺一项就失败，
+不会默认补零或保持上帧。
 
-- 若下游消息支持按名称发送局部目标，可显式允许 partial，并只发送这 29 个名称。
-- 若硬件要求 31 维完整数组，必须用 `PartialJointTargetAssembler` 提供明确的完整 fallback。
-- 若状态机的 Control Layout 就是 29 个关节，则夹爪等额外执行器由另一个控制所有者负责。
-
-框架不会默认补零、默认保持上帧或忽略额外关节。这些行为都属于控制策略，而不是数据
-格式细节。
+Transition 在插值前分别把两端解析到完整 Robot Layout，所以不同关节数的状态可以安全
+互相切换。最终传给 `publish_motor_frame()` 的始终是完整 Robot Layout；如果下游名称消息
+本身支持局部目标，也不要在平台边界擅自丢弃框架已补齐的关节。
 
 ## 接入已有非 ROS 程序
 
@@ -476,11 +480,11 @@ Layout；后续即使消息顺序变化，也会按名称写入同一稳定缓�
 
 ## 性能和线程安全
 
-1. 在构造阶段创建 Layout、名称映射、标定和所有 NumPy 输出缓冲。
+1. 在构造或首次布局绑定时创建 Layout、名称映射、标定和所有 NumPy 输出缓冲。
 2. 回调只原地更新“最新值”；控制周期在同一把锁内复制到独立稳定快照。
 3. 不让 Framework 持有随后会被订阅回调并发改写的数组。
 4. 不在控制周期调用 `list.index()`、创建 Session、读取模型或深拷贝整套对象。
-5. 固定顺序重排使用 `np.take(..., out=...)`；数值变换使用 ufunc 的 `out=`。
+5. 固定顺序重排使用 `np.take(..., out=...)`；命令补齐使用预编译索引和复用缓冲。
 6. ROS Python 的变长数组字段通常仍需 `.tolist()`；需要更低延迟时优先使用共享内存或
    厂商 SDK 暴露的稳定缓冲。
 7. 电机输出只能有一个所有者，不能让旧控制程序与 BXI 同时发送命令。
@@ -511,7 +515,7 @@ benchmark 判断是否需要双缓冲或无锁快照，不要凭感觉移除锁�
 
 ## 最终检查清单
 
-- [ ] State、Control、Policy 和 Hardware Layout 的责任清晰。
+- [ ] Robot、Policy 和 Hardware Layout 的责任清晰。
 - [ ] 所有布局无重复名；缺失关节在启动或首次绑定时立即失败。
 - [ ] 额外关节和局部动作有明确控制所有者，不依赖静默补值。
 - [ ] 关节方向、零点、单位和输出逆变换经过往返验证。
