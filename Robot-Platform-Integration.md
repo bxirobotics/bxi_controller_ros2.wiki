@@ -44,6 +44,9 @@ Policy Layout     每个模型在类中声明的 observation/action 关节，例
 Hardware Layout   无名称硬件接口规定的固定数组顺序，可选
 ```
 
+六种布局、29↔31/N 双向映射、Defaults、输出裁剪和 Transition 规则集中说明在
+[关节布局与映射](Joint-Layout-And-Mapping)。
+
 具名状态平台不需要在代码里重复声明 Robot Layout。`NamedJointStateSource()` 以首个合法
 消息的完整名称集合建立它；Framework 首次收到快照时锁定该布局。策略布局不要求与 Robot
 Layout 等长或同序：`JointPolicy` 首次绑定时按名称编译索引，之后只使用缓存映射。

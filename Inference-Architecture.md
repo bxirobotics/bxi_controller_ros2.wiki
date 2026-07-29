@@ -33,23 +33,25 @@ bxi_example_py_elf3/
 决定。迁移到另一台机器人时，可以整体复用 `framework/`，再提供目标机器人的平台适配器、
 策略、缺失关节默认目标和 Mod。
 
-## 五种关节布局
+## 六种关节布局
 
 ```text
-机器人状态布局 State Layout
+消息输入布局 Incoming Message Layout
+  -> 完整机器人布局 Robot Layout
   -> 策略观测布局 Policy Observation Layout
   -> 策略动作布局 Policy Action Layout
-  -> 完整机器人布局 Robot Layout
+  -> 状态自然输出布局 State Output Layout
   -> 可选的硬件固定布局 Hardware Fixed Layout
 ```
 
 布局由不可变的 `JointLayout` 表示，关节名称是跨组件的语义主键。数字索引只在首次绑定
 或消息顺序改变时编译，不能作为组件间的隐式协议。
 
-- State Layout 可以比策略更多。例如 31 DoF 机器人状态可以包含 29 个策略关节和两个夹爪。
+- Incoming Message Layout 可以任意排序，由平台归一化到稳定 Robot Layout。
+- Robot Layout 是平台当前实际具有的完整关节集合，也是最终 `MotorFrame` 的布局。
 - Observation Layout 是策略真正读取的关节及顺序。
 - Action Layout 是策略真正输出的关节及顺序，可以与 observation 不同。
-- Robot Layout 是平台当前实际具有的完整关节集合，也是最终 `MotorFrame` 的布局。
+- State Output Layout 是 Policy 与话题、IK、轨迹等来源合成后的自然输出，可多于或少于 Robot。
 - Hardware Layout 只用于不携带关节名称、只能接收固定数组顺序的接口。
 
 每周期的实际路径是：
@@ -57,14 +59,17 @@ bxi_example_py_elf3/
 ```text
 完整 RobotObservation（N）
   -> PolicyJointContract 按名称选择 observation（M）
-  -> 策略输出自己的 action MotorFrame（K）
-  -> JointCommandResolver：K + 平台显式默认目标 -> 完整 Robot Frame（N）
+  -> 策略输出自己的 action JointTargetView（K）
+  -> 可选 JointCommandComposer 合成 State Output MotorFrame（S）
+  -> JointCommandResolver：S + 平台显式默认目标 -> 完整 Robot Frame（N）
   -> Transition：两端都先解析成 N，再插值
   -> 具名消息直接发布，或映射到 Hardware Layout
 ```
 
-`M`、`K` 和 `N` 可以不同，只要 observation 名称存在于 Robot Layout、action 名称是 Robot
-Layout 的子集，且 `N-K` 的每个关节都有平台默认目标。
+`M`、`K`、`S` 和 `N` 可以不同。observation 名称必须存在于 Robot Layout；状态输出少于 Robot
+时必须为缺失硬件关节提供平台默认目标，状态输出多于 Robot 时按名称裁剪并 warning 一次。
+模型输出、Policy Action、State Output 与 Hardware Layout 的完整区别见
+[关节布局与映射](Joint-Layout-And-Mapping)。
 
 策略类中的 `PolicyJointContract` 是唯一权威：
 
@@ -248,6 +253,9 @@ class AmpPolicy(JointPolicy):
 `InferenceFrame`、`PolicyOutput`、关节契约和后端运行时。
 
 ## 29 策略与 31 关节机器人
+
+本节只说明推理侧契约；完整的 29→31 补齐、31→29 裁剪、多来源合成和硬件输出规则见
+[关节布局与映射](Joint-Layout-And-Mapping)。
 
 31 关节状态进入 29 关节策略是安全的：策略 observation 是 source 的子集，绑定时按名称
 抽取 29 个关节。反方向不能默认成立：29 个动作不足以形成 31 关节完整硬件命令。

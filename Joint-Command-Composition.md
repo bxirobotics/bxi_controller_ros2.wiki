@@ -4,6 +4,9 @@
 固定姿态、公式轨迹和安全控制器。框架把“命令如何产生”与“命令如何合并”分开：生产者只
 维护自己的具名 `JointTargetView`，`JointCommandComposer` 只负责合成。
 
+Composer 之后如何把 State Output 适配到 29、31 或任意 N 关节机器人，见
+[关节布局与映射](Joint-Layout-And-Mapping)。
+
 ```text
 模型 / 话题 / IK / 轨迹 / 状态逻辑
               -> 多个 JointTargetView

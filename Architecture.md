@@ -104,6 +104,8 @@ Robot Layout 不再由固定的 29 关节常量传给 Runtime。具名消息的�
 二者互不改写。旧模型缺失的新增关节由平台 `JointCommandDefaults` 显式提供目标。
 模型输出维度也不等于状态输出维度：状态可用 `JointCommandComposer` 把模型目标与话题、
 IK、轨迹或其他控制器合成，再把自然输出交给 Resolver 适配实际机器人。
+完整的输入选择、输出补齐/裁剪、Transition 和固定顺序硬件规则见
+[关节布局与映射](Joint-Layout-And-Mapping)。
 
 Mod 只能依赖 `bxi_example_py_elf3.framework.mod_api`；`BxiExample` 通过
 `framework.platform.RobotControlRuntime` 使用运控内核，不再自己组装调度器、loader、
