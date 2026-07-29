@@ -316,6 +316,9 @@ encoder 在 source layout 首次出现时编译索引，之后复用输出数组
 
 `ModelSpec` 保存按优先级排列的开放 `ModelArtifact`，没有固定的“onnx/openvino/rknn 字段”。
 增加后端只需实现新的 artifact 和 factory，不需要扩大策略接口。
+策略类传入 ONNX 路径时统一使用 `ModelSpec.portable_onnx(...)`，默认顺序是
+`rknn -> openvino -> onnxruntime`：先找同名 `.rknn`，需要时在显式环境变量授权下
+由 ONNX 转换，再回退到 OpenVINO 和 ONNX Runtime。
 
 ```python
 from bxi_example_py_elf3.framework.inference import (
@@ -359,12 +362,47 @@ BXI_RKNN_CONVERT_ON_LOAD='{
   "do_quantization": true,
   "dataset": "/data/calibration.txt",
   "force_rebuild": false,
+  "outputs": ["actions"],
   "config": {"optimization_level": 3}
 }' python3 your_program.py
 ```
 
 转换缓存通过源模型和设置指纹判断是否有效。x86 是否能转换取决于 Rockchip 提供的
 `rknn-toolkit2` wheel；真正执行 `.rknn` 通常使用目标板上的 `rknn-toolkit-lite2`。
+`outputs` 用于裁剪 RKNN 中实际需要的输出，也会进入缓存指纹。benchmark 默认只转换
+`actions`；这既减少无用图节点，也避开 RKNN Toolkit 2.3.2 在合并不同 shape 的并行
+`Gather` 输出时可能触发的优化器错误。需要多个运行时输出的策略必须显式列出全部名称。
+
+### RKNN 多输入 / 多输出注意事项
+
+框架层面支持 N 个输入和 N 个输出，但 RKNN Lite 的运行时接口只返回按顺序排列的
+list，不携带输出名。因此策略类必须把真实需要的输入、输出名称声明清楚：
+
+```python
+model = ModelSpec.portable_onnx(
+    "policy.onnx",
+    input_names=("obs", "depth", "command"),
+    output_names=("actions", "value", "latent"),
+)
+```
+
+`portable_onnx(...)` 会从 ONNX 读取模型描述，生成同名 `.rknn` artifact，并把
+`output_names` 作为 RKNN 转换时的 `outputs`。运行时再按相同顺序把 RKNN 返回的 list
+映射回字典。只要转换时的 `outputs` 顺序和策略声明一致，N 输入 / N 输出不会因为框架
+结构本身出错。
+
+部署时仍需注意这些边界：
+
+1. 只声明策略实际使用的输出。只需要 `actions` 就不要保留调试输出，RKNN 会裁掉无用图，
+   转换更稳，推理也更轻。
+2. 多输出模型如果触发 RKNN Toolkit 优化器 bug，框架会回退 OpenVINO / ONNX Runtime；
+   这属于具体 Toolkit 和 ONNX 图结构兼容性问题，不是控制周期逻辑错误。
+3. RKNN 转换更适合静态 shape。动态 batch 或动态空间尺寸需要先导出成固定 shape，或通过
+   artifact / 环境变量明确转换参数。
+4. RKNN artifact 本身不保存 ONNX metadata。框架会从 `source_onnx` 读取关节名、增益、
+   shape 等信息；部署 `.rknn` 时建议保留旁边的 `.onnx`，至少保留同源 metadata 文件的能力。
+5. 如果某个输出只用于训练或离线分析，不要放进 `output_names`。运行时输出越少，后端选择
+   和跨平台 benchmark 越可控。
 
 ## 热路径性能规则
 
