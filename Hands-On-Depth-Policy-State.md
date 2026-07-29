@@ -188,12 +188,13 @@ speed_profile: com.bxi.basic_actions/normal
 
 ```python
 def on_bind(self, ctx):
+    node = ctx.ros_node
     qos = QoSProfile(
         depth=1,
         durability=qos_profile_sensor_data.durability,
         reliability=qos_profile_sensor_data.reliability,
     )
-    self._depth_subscription = ctx.create_subscription(
+    self._depth_subscription = node.create_subscription(
         Image,
         self.depth_image_topic,
         self.depth_image_callback,
@@ -213,7 +214,7 @@ def on_unbind(self, ctx):
     subscription = self._depth_subscription
     self._depth_subscription = None
     if subscription is not None:
-        ctx.destroy_subscription(subscription)
+        ctx.ros_node.destroy_subscription(subscription)
 ```
 
 如果漏掉这一步，节点关闭时订阅不能按状态生命周期确定地释放，状态对象持有的回调和模型也更难完成清理。
@@ -257,13 +258,21 @@ depth_rotated = np.ascontiguousarray(
 
 深度策略不是通用的单输入 ONNX。`policies/depth.py` 同时承担以下工作：
 
-- 把 ELF3 的 29 关节顺序转换为策略训练顺序。
+- 用 `ELF3_ISAAC_PARAMETERS.layout` 声明深度模型真实的 observation/action 顺序，并让
+  `JointInputBinding` 按名称组织机器人状态。
 - 构造角速度、重力方向、速度命令、关节位置、关节速度和上一次 action。
 - 维护本体观测历史。
 - 对深度图执行旋转、裁剪、高斯滤波、距离裁剪和归一化。
 - 维护单帧或多帧深度历史。
 - 检查 ONNX 是单输入拼接模型还是本体/深度双输入模型。
-- 把 action 缩放并映射回机器人关节顺序。
+- 在模型布局中缩放 action，并以同一具名布局发布 `JointTargetView`。
+
+ELF3 固定的 default position、kp、kd 和 action scale 集中在
+`ELF3_ISAAC_PARAMETERS`。每一行都写成
+`(joint_name, default_position, kp, kd, action_scale)`，其 `layout` 就是深度模型的真实
+Isaac 顺序。策略的 `joint_contract` 直接引用 `ELF3_ISAAC_PARAMETERS.layout`，观测、动作和
+四类参数因此共享同一个具名契约，不需要手写 Isaac/MuJoCo 数字换序表，也不会出现四组
+看不出顺序的平行数组。
 
 这段逻辑是 ELF3 的内置具体策略，因此放在：
 
@@ -461,7 +470,7 @@ class NormalDepthState(
 
 ```python
 def on_prepare(self, ctx, from_state):
-    self.policy.reset()
+    self.policy.reset(ctx.inference_frame)
     self._depth_enter_time = time.monotonic()
     self._policy_depth_rotated = None
     self._policy_depth_frame_id = None
@@ -477,7 +486,7 @@ def get_entry_frame(self, ctx):
     return self._motor_frame_from_target(ctx, self.policy.output.joints)
 ```
 
-这里使用 `policy.target_dof_pos`，是因为 `on_prepare()` 已经先重置了策略，它代表深度模型可稳定进入的初始关节目标。kp/kd 也来自同一个策略，三者一起组成 Transition 所需的 `MotorFrame`。
+这里读取当前 `policy.output.joints`。`on_prepare()` 已用完整 `InferenceFrame` 重置策略，因此该长期输出缓冲包含策略可稳定进入的具名 position/kp/kd，三者一起组成 Transition 所需的 `MotorFrame`。
 
 方法只返回数据，不调用 `_apply_frame()` 或 `ctx.set_motor_target()`。真正如何插值和何时发布由 Transition 决定。
 
@@ -527,10 +536,12 @@ Provider 是按需能力，不是每个状态都必须继承。选择取决于�
 ```python
 class SimpleDepthState(RobotControlState):
     def on_update(self, ctx, dt):
-        qpos = self._infer(ctx)
-        ctx.set_motor_target(
-            self._motor_frame(ctx, qpos, self.policy.kps, self.policy.kds)
+        output = self.policy.step(
+            ctx.inference_frame,
+            dt,
+            advance=True,
         )
+        self._apply_frame(ctx, self._motor_frame_from_target(ctx, output.joints))
 ```
 
 对应路由只使用不要求能力的 Transition：

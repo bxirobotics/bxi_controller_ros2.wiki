@@ -1,6 +1,8 @@
 # Mod 公共 API
 
-Mod 代码只应依赖 `bxi_example_py_elf3.framework.mod_api`。该包是面向客户的稳定扩展边界；`bxi_example_py_elf3.framework.runtime` 是控制器内部实现，不保证跨版本兼容。
+Mod 的状态、Resource 和 Transition 集成代码应依赖
+`bxi_example_py_elf3.framework.mod_api`；策略实现还可以依赖公开的
+`bxi_example_py_elf3.framework.inference`。`framework.runtime` 是控制器内部实现，不保证跨版本兼容。
 
 当前 API 版本为 `2.1.0`。Mod 清单应声明 `api: ">=2,<3"`。2.x 直接采用动态 Robot
 Layout 和自然状态输出，不保留 1.x 的 `control_layout/current_q/pos_last` 兼容字段。
@@ -53,8 +55,9 @@ from bxi_example_py_elf3.framework.mod_api import (
 
 关节状态统一从 `ctx.robot_joints.position/velocity` 读取；推理策略使用
 `ctx.inference_frame`，由策略契约自动选取关节。`on_bind()` 发生在首个机器人状态之前，
-不要在其中读取 `robot_layout`；需要该布局的缓冲应在首次 `on_enter()`、`on_update()` 或
-Transition 启动时创建。
+不要在其中读取 `robot_layout`。普通可切换状态应在 `on_prepare()` 创建依赖布局的映射和
+缓冲，这样名称校验与内存申请不会落入控制周期热路径；没有 prepare 阶段的组件才在首次
+`on_enter()`、`on_update()` 或 Transition 启动时惰性创建并缓存。
 
 目标姿态和 kp/kd 属于状态输出语义，不属于控制上下文。每个状态按自己的自然
 `MotorFrame.layout` 输出 29、31 或任意 N 个关节；Framework 在 `set_motor_target()` 中按名称

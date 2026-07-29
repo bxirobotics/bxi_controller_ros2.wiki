@@ -11,13 +11,15 @@ BXI 不把“数组第几个元素”当作跨模块协议。模型、状态、�
 - 一个状态由模型、话题、IK、轨迹等多个命令源共同组成。
 - Transition 在不同关节数量的状态之间安全插值。
 
-## 六种布局
+## 八个布局边界
 
 ```text
 Incoming Message Layout     状态消息本次携带的名称与顺序
 Robot Layout                本次进程中机器人稳定的完整关节集合
-Policy Observation Layout   某个策略实际读取的关节与模型顺序
-Policy Action Layout        某个策略产生的语义动作关节与顺序
+Policy Observation Layout   某个策略从 Robot Layout 读取的关节与顺序
+Model Observation Layout    实际写入模型输入张量的关节与顺序
+Model Action Layout         模型动作输出张量的关节与顺序
+Policy Action Layout        策略解码或合成后产生的语义动作关节与顺序
 State Output Layout         状态合成后的自然 MotorFrame 布局
 Hardware Layout             无名称硬件协议要求的固定数组顺序，可选
 ```
@@ -30,9 +32,10 @@ Hardware Layout             无名称硬件协议要求的固定数组顺序，�
 具名机器人状态（任意消息顺序）
   -> NamedJointStateSource
   -> 稳定 Robot Layout（N）
-  -> JointInputBinding 按 Policy Observation Layout 选择（M）
-  -> 模型推理
-  -> Policy 按 Policy Action Layout 解码（K）
+  -> JointInputBinding 按 Policy Observation Layout 选择（P）
+  -> 按 Model Observation Layout 组织输入（M）
+  -> 模型推理，返回 Model Action Layout（K）
+  -> Policy 按 Policy Action Layout 解码/合成（A）
   -> 可选 JointCommandComposer 合并多个命令源
   -> State Output MotorFrame（S）
   -> JointCommandResolver 映射到 Robot Layout（N）
@@ -40,7 +43,8 @@ Hardware Layout             无名称硬件协议要求的固定数组顺序，�
   -> 具名消息直接发布，或映射到 Hardware Layout
 ```
 
-`M`、`K`、`S` 和 `N` 不要求相等。
+`P`、`M`、`K`、`A`、`S` 和 `N` 不要求相等。对直接解码的普通策略，P=M、K=A；局部模型或
+带额外程序命令的策略不必相等。
 
 ## 输入：机器人状态到策略观测
 
@@ -68,11 +72,46 @@ class WalkPolicy(JointPolicy):
 确实需要两个头部关节，29 关节机器人无法仅靠“裁剪模型输出”运行它。必须换模型，或者由
 部署者显式实现有物理意义的虚拟观测源。
 
+contract 必须写模型真实使用的顺序。例如 back-flip、forward-flip 和 history motion 的
+ONNX metadata 是 Isaac 顺序，类就声明 `ELF3_ISAAC_JOINTS`；recover 和 normal 模型是另一
+套顺序，类声明相应布局。不要先谎称所有策略都是 `ELF3_POLICY_JOINTS`，再在 `_build_input()`
+里用 `ISAAC_TO_MUJOCO` 或 `MUJOCO_TO_ISAAC` 修正。
+
+`default_position`、`kp`、`kd`、`action_scale` 也不允许成为四组脱离关节名的裸数组。固定
+参数使用一张逐关节表，模型 metadata 参数则必须和经过校验的 `joint_names` 一起绑定：
+
+```python
+from bxi_example_py_elf3.framework.joints import JointParameterSet
+
+
+PARAMETERS = JointParameterSet.from_rows(
+    MODEL_JOINTS,
+    (
+        # name, default_position, kp, kd, action_scale
+        ("joint_a", 0.0, 50.0, 2.0, 0.25),
+        ("joint_b", 0.1, 40.0, 1.5, 0.20),
+    ),
+)
+
+class WalkPolicy(JointPolicy):
+    joint_contract = PolicyJointContract(
+        observation=PARAMETERS.layout,
+        action=PARAMETERS.layout,
+    )
+```
+
+`from_rows()` 要求每行名称与 `MODEL_JOINTS.names` 同序且完整，导入时就能发现漏项、重复项
+或顺序错误。加载 metadata 时使用 `JointParameterSet.from_arrays(MODEL_JOINTS, ...)`，但
+必须先检查 metadata 的 `joint_names` 与 `MODEL_JOINTS.names` 完全一致。若参数来自另一具名
+布局，可用 `parameters.select(model_layout)` 在初始化阶段按名称产生目标参数集。控制周期只
+读取已经绑定布局的参数，不做名称查找和换序。
+
 ## 模型输出不等于状态输出
 
-ONNX/RKNN/OpenVINO 返回的是模型张量。Policy 负责把张量解码成具名 `JointTargetView`，还
-可以加入策略自身的确定性逻辑。例如 `hello` 使用的 no-arm 模型只直接控制 15 个关节，
-Policy 用模型目标和自己的规则形成 29 关节策略输出。
+ONNX/RKNN/OpenVINO 返回的是模型张量。Policy 必须知道每个关节字段对应的 Model Action
+Layout，再把它解码成具名 `JointTargetView`；它还可以加入策略自身的确定性逻辑。例如
+`hello` 使用的 no-arm 模型按 `ELF3_LOWER_BODY_JOINTS` 输入和输出 15 个关节，Policy 可以
+用默认目标或其他命令源形成完整 29 关节策略输出。
 
 State 还可以继续加入不来自模型的命令：
 

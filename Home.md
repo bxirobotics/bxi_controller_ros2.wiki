@@ -8,7 +8,7 @@
 
 | 你的目标 | 从这里开始 | 接下来阅读 |
 | --- | --- | --- |
-| 新增姿态、轨迹或动作状态 | [创建第一个自定义状态 Mod](Hands-On-Custom-State) | [Mod 状态开发进阶指南](Mod-State-Development-Guide) |
+| 新增姿态、轨迹或动作状态 | [用 Mod API 2.1 开发第一个动作](Hands-On-Custom-State) | [Mod 状态开发进阶指南](Mod-State-Development-Guide) |
 | 接入 ONNX、NPZ 或感知策略 | [把模型动作封装成 Mod](Hands-On-Model-State) | [推理框架架构](Inference-Architecture) |
 | 接入自己的机器人消息、SDK 或硬件 | [机器人平台适配指南](Robot-Platform-Integration) | [Sim2Real](Hands-On-Sim2Real) |
 | 修改状态机、调度器或框架内部 | [架构总览](Architecture) | [框架底层运行原理](Framework-Internals) |
@@ -20,7 +20,7 @@
 
 ### 路线 A：开发一个动作 Mod
 
-1. [创建第一个自定义状态 Mod](Hands-On-Custom-State)：完成最小的
+1. [用 Mod API 2.1 开发第一个动作](Hands-On-Custom-State)：完成最小的
    `mod.yaml + state.py`。
 2. [Mod 状态开发进阶指南](Mod-State-Development-Guide)：选择 Pose、公式轨迹、模型
    或完整状态 API。
@@ -84,6 +84,6 @@
 1. `bxi_example_demo.py` 是 ELF3 的 ROS/硬件适配层，不是运控框架本体。
 2. `RobotControlRuntime` 管理控制调度和生命周期，`RobotControlFramework` 管理 Mod、
    状态机、Transition 和每周期控制计算。
-3. 客户 Mod 只依赖 `bxi_example_py_elf3.framework.mod_api`，不依赖 `framework.runtime`。
+3. 客户 Mod 的控制集成依赖 `framework.mod_api`，策略实现可依赖 `framework.inference`；两者都不依赖 `framework.runtime`。
 4. 新动作从 Mod 开始；新机器人从平台适配器开始；新推理设备从 inference backend 开始。
 5. Input Driver 只产生原始输入，业务状态切换由 Mod event 和 route 决定。

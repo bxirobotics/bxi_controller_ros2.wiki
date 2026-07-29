@@ -31,7 +31,7 @@ class HoldState(RobotControlState):
 | `PoseState` | `target_position()`、增益策略 | 固定姿态的 MotorFrame、进入帧、运行帧和 `on_update()` | 保持姿态、零位、单一目标姿态 |
 | `ProceduralState` | `compute_frame(ctx, elapsed)`、增益策略 | 时间重置与累计、无副作用采样和 `on_update()` | 公式轨迹、插值、周期动作 |
 | `PolicyState` | 策略创建、进入位置、推理和必要的增益策略 | 惰性策略解析、重置、预热和 frame 输出 | 在线策略、带 history 的模型 |
-| `MotionReplayState` | 策略资源和结束配置 | 播放游标、预热、暂停、结束返回 | 固定模型动作回放 |
+| `MotionReplayState` | 策略资源、`finish_state` 和结束配置 | 预热、暂停、完成检测、显式请求结束状态 | 固定模型动作回放 |
 
 例如，固定姿态可以用最薄的 `PoseState`：
 

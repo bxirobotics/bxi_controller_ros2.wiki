@@ -18,7 +18,7 @@ bxi_example_py_elf3/
       runtime.py               # 后端注册、选择和回退
       monitor.py               # 可选耗时统计
       backends/                # ONNX Runtime / OpenVINO / RKNN
-    joints/                    # Layout、显式默认值和命令解析器
+    joints/                    # Layout、JointParameterSet、默认值和命令解析器
     platform/                  # 机器人接入边界和关节 I/O 编码器
   policies/                    # ELF3 内置的具体策略
     joints.py                  # 模型关节契约与策略内部顺序
@@ -33,12 +33,19 @@ bxi_example_py_elf3/
 决定。迁移到另一台机器人时，可以整体复用 `framework/`，再提供目标机器人的平台适配器、
 策略、缺失关节默认目标和 Mod。
 
-## 六种关节布局
+`JointParameterSet` 是可移植的容器，因此定义在 `framework/joints/parameters.py`；
+`ELF3_ISAAC_PARAMETERS` 是 ELF3 的具体数据，因此定义在 `policies/joints.py`。通用类不能
+反向放进 ELF3 策略目录，否则其他机器人会被迫依赖 ELF3 包内实现。
+
+## 八个关节布局边界
 
 ```text
 消息输入布局 Incoming Message Layout
   -> 完整机器人布局 Robot Layout
   -> 策略观测布局 Policy Observation Layout
+  -> 模型观测布局 Model Observation Layout
+  -> backend tensor
+  -> 模型动作布局 Model Action Layout
   -> 策略动作布局 Policy Action Layout
   -> 状态自然输出布局 State Output Layout
   -> 可选的硬件固定布局 Hardware Fixed Layout
@@ -49,44 +56,62 @@ bxi_example_py_elf3/
 
 - Incoming Message Layout 可以任意排序，由平台归一化到稳定 Robot Layout。
 - Robot Layout 是平台当前实际具有的完整关节集合，也是最终 `MotorFrame` 的布局。
-- Observation Layout 是策略真正读取的关节及顺序。
-- Action Layout 是策略真正输出的关节及顺序，可以与 observation 不同。
+- Policy Observation Layout 是策略从机器人状态读取的关节及顺序。
+- Model Observation Layout 是写入模型输入张量的真实关节顺序。
+- Model Action Layout 是模型输出张量中动作元素的真实关节顺序。
+- Policy Action Layout 是策略解码、补充或合成后对外输出的关节顺序，可以与前三者不同。
 - State Output Layout 是 Policy 与话题、IK、轨迹等来源合成后的自然输出，可多于或少于 Robot。
 - Hardware Layout 只用于不携带关节名称、只能接收固定数组顺序的接口。
+
+多数单模型策略中 Policy Observation 就是 Model Observation，Model Action 也就是 Policy
+Action，因此只需要一个 `PolicyJointContract`。但它们不是概念上的同一个边界：例如
+`withoutarm.onnx` 的模型输入和输出都是 15 个腰腿关节，AMP Policy 可以为剩余关节补默认
+目标后对外输出完整 29 关节。此时 15 关节的 model observation/action layout 也必须用
+`JointLayout` 明确声明，不能藏在 `[:15]` 里。
 
 每周期的实际路径是：
 
 ```text
 完整 RobotObservation（N）
-  -> PolicyJointContract 按名称选择 observation（M）
-  -> 策略输出自己的 action JointTargetView（K）
+  -> PolicyJointContract 按名称选择 policy observation（P）
+  -> 按具名 model observation 组织输入张量（M）
+  -> backend 输出具名 model action（K）
+  -> 策略解码/合成自己的 action JointTargetView（A）
   -> 可选 JointCommandComposer 合成 State Output MotorFrame（S）
   -> JointCommandResolver：S + 平台显式默认目标 -> 完整 Robot Frame（N）
   -> Transition：两端都先解析成 N，再插值
   -> 具名消息直接发布，或映射到 Hardware Layout
 ```
 
-`M`、`K`、`S` 和 `N` 可以不同。observation 名称必须存在于 Robot Layout；状态输出少于 Robot
-时必须为缺失硬件关节提供平台默认目标，状态输出多于 Robot 时按名称裁剪并 warning 一次。
+`P`、`M`、`K`、`A`、`S` 和 `N` 可以不同。policy observation 名称必须存在于 Robot
+Layout；状态输出少于 Robot 时必须为缺失硬件关节提供平台默认目标，状态输出多于 Robot
+时按名称裁剪并 warning 一次。
 模型输出、Policy Action、State Output 与 Hardware Layout 的完整区别见
 [关节布局与映射](Joint-Layout-And-Mapping)。
 
-策略类中的 `PolicyJointContract` 是唯一权威：
+策略类中的具名声明是唯一权威。下面这个模型的 metadata 明确采用 Isaac 顺序，因此不能
+为了迎合 ELF3 消息顺序把 contract 写成 `ELF3_POLICY_JOINTS`：
 
 ```python
 from bxi_example_py_elf3.framework.inference import PolicyJointContract
-from bxi_example_py_elf3.policies.joints import ELF3_POLICY_JOINTS
+from bxi_example_py_elf3.policies.joints import ELF3_ISAAC_PARAMETERS
 
 
 class WalkPolicy:
     joint_contract = PolicyJointContract(
-        observation=ELF3_POLICY_JOINTS,
-        action=ELF3_POLICY_JOINTS,
+        observation=ELF3_ISAAC_PARAMETERS.layout,
+        action=ELF3_ISAAC_PARAMETERS.layout,
     )
 ```
 
 模型 metadata 只能校验该声明，不能在运行时反过来修改契约。声明和 metadata 不一致应在
-加载时失败，不能猜测顺序。
+加载时失败，不能猜测顺序。没有 joint metadata 的资产必须由策略代码声明一个有名字的
+`JointLayout`；同一策略内部的 NPZ、动作 clip 和 ONNX 如果顺序不同，也要分别声明布局并在
+初始化时用 `CompiledJointMap` 编译映射。
+
+禁止再维护 `ISAAC_TO_MUJOCO`、`MUJOCO_TO_ISAAC` 之类的手写数字表。这类表没有方向类型，
+也无法证明某个数组究竟属于哪一侧。数字索引只能由两个 `JointLayout` 编译得到，并且只能
+保存在组件内部作为热路径缓存。
 
 ## 调用策略
 
@@ -145,28 +170,25 @@ from bxi_example_py_elf3.framework.inference import (
     PolicyOutput,
     default_runtime,
 )
-from bxi_example_py_elf3.policies.joints import ELF3_POLICY_JOINTS
+from bxi_example_py_elf3.policies.joints import ELF3_ISAAC_PARAMETERS
 
 
 class AmpPolicy(JointPolicy):
     joint_contract = PolicyJointContract(
-        observation=ELF3_POLICY_JOINTS,
-        action=ELF3_POLICY_JOINTS,
+        observation=ELF3_ISAAC_PARAMETERS.layout,
+        action=ELF3_ISAAC_PARAMETERS.layout,
     )
 
     def __init__(
         self,
         model_path: str,
-        default_position: np.ndarray,
-        action_scale: np.ndarray,
-        kp: np.ndarray,
-        kd: np.ndarray,
         *,
         runtime: InferenceRuntime | None = None,
         backend: str = "auto",
     ) -> None:
         super().__init__()  # 创建具名输入绑定和稳定 PolicyOutput
         self._runtime = runtime or default_runtime()
+        self._parameters = ELF3_ISAAC_PARAMETERS
         model = ModelSpec.portable_onnx(
             model_path,
             input_names=("obs",),
@@ -174,11 +196,7 @@ class AmpPolicy(JointPolicy):
         )
         self._backend = self._runtime.open_backend(model, backend=backend)
 
-        count = self.joint_contract.action.dof_num
-        self._default = np.asarray(default_position, dtype=np.float32).reshape(count)
-        self._scale = np.asarray(action_scale, dtype=np.float32).reshape(count)
-        self._kp = np.asarray(kp, dtype=np.float32).reshape(count)
-        self._kd = np.asarray(kd, dtype=np.float32).reshape(count)
+        count = self._parameters.layout.dof_num
 
         self._single = np.empty(96, dtype=np.float32)
         self._obs = np.empty((1, 960), dtype=np.float32)
@@ -191,8 +209,12 @@ class AmpPolicy(JointPolicy):
 
         # 直接在 JointPolicy 的输出缓冲中生成位置，不增加一次复制。
         self._target = self._target_buffer.position
-        np.copyto(self._target, self._default)
-        self.publish_output(self._target, self._kp, self._kd)
+        np.copyto(self._target, self._parameters.default_position)
+        self.publish_output(
+            self._target,
+            self._parameters.kp,
+            self._parameters.kd,
+        )
 
     def reset(self, frame: InferenceFrame) -> None:
         joints = self.bind_joints(frame)  # 自动按类契约选取和排列
@@ -200,7 +222,7 @@ class AmpPolicy(JointPolicy):
         self._build_single(frame, joints.position, joints.velocity)
         self._history.fill(self._single)
         self._history.write_into(self._obs[0])
-        np.copyto(self._target, self._default)
+        np.copyto(self._target, self._parameters.default_position)
 
     def step(
         self,
@@ -220,8 +242,16 @@ class AmpPolicy(JointPolicy):
 
         raw = self._backend.run(self._inputs)["actions"]
         np.copyto(self._action, np.asarray(raw).reshape(-1))
-        np.multiply(self._action, self._scale, out=self._scaled)
-        np.add(self._default, self._scaled, out=self._target)
+        np.multiply(
+            self._action,
+            self._parameters.action_scale,
+            out=self._scaled,
+        )
+        np.add(
+            self._parameters.default_position,
+            self._scaled,
+            out=self._target,
+        )
         return self.publish_output(self._target)
 
     def _build_single(self, frame, q, dq) -> None:
@@ -232,7 +262,11 @@ class AmpPolicy(JointPolicy):
         self._project_gravity(frame.quat_wxyz, self._gravity)
         obs[3:6] = self._gravity
         obs[6:9] = frame.command
-        np.subtract(q, self._default, out=self._joint_delta)
+        np.subtract(
+            q,
+            self._parameters.default_position,
+            out=self._joint_delta,
+        )
         obs[9:38] = self._joint_delta
         obs[38:67] = dq
         obs[67:96] = self._action
@@ -247,6 +281,29 @@ class AmpPolicy(JointPolicy):
     def close(self) -> None:
         self._backend.close()
 ```
+
+这里没有四组脱离关节名的构造参数。`ELF3_ISAAC_PARAMETERS.layout` 同时作为模型契约，
+`default_position`、`kp`、`kd` 和 `action_scale` 永远跟着这个布局。内置表按行维护：
+
+```python
+from bxi_example_py_elf3.framework.joints import JointParameterSet
+
+
+ELF3_ISAAC_PARAMETERS = JointParameterSet.from_rows(
+    ELF3_ISAAC_JOINTS,
+    (
+        # name, default_position, kp, kd, action_scale
+        ("l_shoulder_y_joint", 0.2, 54.224, 3.452, 0.231),
+        ("r_shoulder_y_joint", 0.2, 54.224, 3.452, 0.231),
+        # 其余关节继续逐行声明；名称和布局不一致会在导入时失败
+    ),
+)
+```
+
+真实完整的 29 行表位于 `policies/joints.py`。这里的省略只用于解释格式，不能原样复制为
+可运行配置。若参数来自 ONNX metadata，也必须先校验 metadata 的 `joint_names` 与 contract
+完全一致，再用 `JointParameterSet.from_arrays(layout, ...)` 把四列绑定到同一个布局。
+禁止在推理类中维护四组无名称的平行数组。
 
 这是“手写策略”的方式。希望进一步拆分单元测试时，也可以使用
 `InputBuilder + OutputDecoder + Policy` 组合模板；两种方式共享完全相同的

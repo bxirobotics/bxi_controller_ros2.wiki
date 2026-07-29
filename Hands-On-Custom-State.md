@@ -1,8 +1,8 @@
-# 手把手 1：从零添加自定义状态 Mod
+# 手把手 1：用 Mod API 2.1 开发一个动作
 
 本课创建 `com.example.sin_wave`，从基础走路状态进入正弦摆动，再按正常模式键返回。
 
-> **适合第一次接触框架的开发者。** 本课只涉及两个文件，不要求先理解 Resource、Transition 或状态机内部实现。
+> **适合第一次接触框架的开发者。** 本课只涉及两个文件，不要求先理解 Resource、命令合成或状态机内部实现。示例使用当前的具名关节和长期复用缓冲，不依赖 ELF3 的数字关节下标。
 
 ## 完成结果
 
@@ -10,6 +10,7 @@
 
 - 一个可被自动发现的 `com.example.sin_wave` Mod；
 - 一个带强类型参数的 `ProceduralState`；
+- 一个能适应机器人 29、31 或更多关节的具名关节动作；
 - 一组能够随节点启动完成加载和校验的状态与 routes。
 
 ## 先理解状态基类
@@ -45,13 +46,14 @@ src/bxi_example_py_elf3/mods/com.example.sin_wave/
 ```python
 from dataclasses import dataclass
 import math
+import numpy as np
 
 from bxi_example_py_elf3.framework.mod_api import ProceduralState
 
 
 @dataclass(frozen=True)
 class SinWaveParams:
-    joint: str = "left_knee_pitch"
+    joint: str = "l_knee_y_joint"
     amplitude: float = 0.25
     frequency: float = 0.5
 
@@ -62,22 +64,44 @@ class SinWaveState(ProceduralState[SinWaveParams]):
     def __init__(self, name, state_id, params=None):
         super().__init__(name, state_id, params)
         self._joint_index = None
+        self._base_position = None
+        self._layout = None
+
+    def on_prepare(self, ctx, from_state):
+        layout = ctx.robot_layout
+        if self._layout is not layout:
+            # 首次进入或 Robot Layout 改变时才重新编译。
+            self._joint_index = layout.index(self.params.joint)
+            self._base_position = np.empty(
+                layout.dof_num,
+                dtype=np.float32,
+            )
+            self._layout = layout
+        # 每次进入动作前捕获基准姿态，正弦值不会逐帧累加。
+        np.copyto(self._base_position, ctx.last_motor_frame.qpos)
 
     def gains(self, ctx):
         return ctx.last_motor_frame.kp, ctx.last_motor_frame.kd
 
     def compute_frame(self, ctx, elapsed):
         if self._joint_index is None:
-            self._joint_index = ctx.robot_layout.index(self.params.joint)
-        last = ctx.last_motor_frame
-        frame = self.frame(ctx, last.qpos)
-        frame.qpos[self._joint_index] += self.params.amplitude * math.sin(
-            2.0 * math.pi * self.params.frequency * elapsed
+            raise RuntimeError("sin wave state is not prepared")
+        frame = self.frame(ctx, self._base_position)
+        frame.qpos[self._joint_index] = self._base_position[self._joint_index] + (
+            self.params.amplitude * math.sin(
+                2.0 * math.pi * self.params.frequency * elapsed
+            )
         )
         return frame
 ```
 
-`ProceduralState` 已经实现进入帧、运行帧、时间重置和正常电机输出。`advance=False` 由基类保证不推进 `elapsed`。这里显式选择沿用上一控制帧的 kp/kd，因此本教程只从正常受控状态进入；如果状态可从零力矩模式进入，必须提供自己的非零安全增益。
+`ProceduralState` 已经实现进入帧、运行帧、时间重置和正常电机输出。`advance=False` 由基类保证不推进 `elapsed`。
+
+这个状态的自然输出布局是 `ctx.robot_layout`：目标关节由公式更新，其余机器人关节保持进入动作时的姿态。因此机器人从 29 关节增加到 31 或 N 关节时，不需要修改模型输入或硬编码新的数组长度。关节名和缓冲只在 `on_prepare()` 首次遇到一个 Robot Layout 时编译；基准数组和 `self.frame()` 的 `MotorFrame` 都长期复用，控制周期内没有 `.copy()`，也不会反复创建数组。
+
+不要在 `on_bind()` 读取 `ctx.robot_layout`，因为绑定状态时首个机器人状态快照可能尚未到达。`on_bind()` 主要用于创建 ROS 实体；依赖机器人布局的准备工作放在 `on_prepare()`。
+
+这里显式选择沿用上一控制帧的 kp/kd，所以本教程只从正常受控状态进入；如果状态可从零力矩模式进入，必须提供自己的非零安全增益。
 
 ## 3. 写清单
 
@@ -113,7 +137,7 @@ states:
     group: Customer
     icon: waves
     params:
-      joint: left_knee_pitch
+      joint: l_knee_y_joint
       amplitude: 0.25
       frequency: 0.5
 
@@ -155,7 +179,10 @@ Mod com.example.sin_wave@1.0.0
 2. 跨 Mod 引用有完整名称和 `requires`。
 3. 参数名与 dataclass 字段一致、类型正确。
 4. `ProceduralState` 的 `advance=False` 不推进 elapsed。
-5. index 与现有状态错开；若冲突会自动调整并告警。
+5. 代码通过关节名工作，没有把数字下标当成跨组件契约。
+6. 控制周期复用 `MotorFrame`，没有逐帧 `.copy()` 或创建数组。
+
+如果一个动作的关节命令同时来自模型、ROS 话题、IK 或程序轨迹，不要继续在这个单来源例子里堆逻辑，使用[多来源关节命令合成](Joint-Command-Composition)。如果策略输出关节数与机器人不同，阅读[关节布局与映射](Joint-Layout-And-Mapping)。
 
 下一课：[模型动作状态](Hands-On-Model-State)。
 

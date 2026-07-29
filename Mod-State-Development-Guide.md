@@ -1,6 +1,6 @@
 # Mod 状态开发进阶指南
 
-本指南采用渐进式开发路线，从固定姿态状态逐步扩展到自定义输入 Driver。每一阶段都可以作为独立的最终实现。我们始终维护同一个状态：
+本指南对应 **Mod API 2.1**，采用渐进式开发路线，从固定姿态状态逐步扩展到自定义输入 Driver。每一阶段都可以作为独立的最终实现。我们始终维护同一个状态：
 
 ```text
 com.example.wave/wave
@@ -29,7 +29,7 @@ RobotControlState                         核心生命周期与完整控制能�
 - `PoseState` 的 `on_update()` 调用 `target_position()`，使用 `gains()` 提供的 kp/kd 构造完整 `MotorFrame`，再把 frame 写给控制上下文。它用同一计算结果实现进入帧和运行帧。
 - `ProceduralState` 在 `on_enter()` 把 `elapsed` 清零。每次真实更新先调用 `compute_frame(ctx, elapsed)`，随后推进时间；Transition 使用 `advance=False` 采样时只观察当前输出，不改变时间。
 - `PolicyState` 在 prepare/enter 阶段解析并重置策略，可调用模型预热；运行阶段由子类提供进入位置和推理位置，基类统一处理策略增益、ResourceHandle 和 MotorFrame。
-- `MotionReplayState` 面向符合 `ReplayPolicy` 接口的固定动作，统一处理 timestep、预热、暂停、结束帧和返回基础状态。
+- `MotionReplayState` 面向符合 `ReplayPolicy` 接口的固定动作，统一处理预热、暂停、完成检测和显式结束状态请求。
 
 这些封装的核心价值是复用正确的生命周期和 Transition 采样语义，而不是隐藏或替代 `RobotControlState`。开发者仍可覆盖继承方法，或者在需求复杂后直接实现核心类。
 
@@ -135,25 +135,40 @@ routes:
 
 ## 1. PoseState：只描述目标姿态
 
-新概念：只返回关节目标，框架负责 kp/kd、进入帧、运行帧和电机输出。
+新概念：只返回关节目标，框架负责 kp/kd、进入帧、运行帧和电机输出。关节名称是组件间契约，数字下标只允许作为提前编译好的内部缓存。
 
 只改 `state.py`：
 
 ```python
+import numpy as np
+
 from bxi_example_py_elf3.framework.mod_api import PoseState
 
 
 class WaveState(PoseState):
+    def __init__(self, name, state_id):
+        super().__init__(name, state_id)
+        self._shoulder_index = None
+        self._target = None
+        self._layout = None
+
+    def on_prepare(self, ctx, from_state):
+        layout = ctx.robot_layout
+        if self._layout is not layout:
+            self._shoulder_index = layout.index("r_shoulder_y_joint")
+            self._target = np.empty(layout.dof_num, dtype=np.float32)
+            self._layout = layout
+        np.copyto(self._target, ctx.last_motor_frame.qpos)
+        self._target[self._shoulder_index] += 0.35
+
     def gains(self, ctx):
         return ctx.last_motor_frame.kp, ctx.last_motor_frame.kd
 
     def target_position(self, ctx):
-        qpos = ctx.last_motor_frame.qpos.copy()
-        qpos[4] += 0.35
-        return qpos
+        return self._target
 ```
 
-这里从上一控制帧复制目标，只改变一个关节。首次调试必须先确认 `qpos[4]` 对应的真实关节、方向和安全范围。`PoseState` 自动实现 `EntryFrameProvider` 和 `RunningFrameProvider`，因此可直接使用 `soft_switch`、`entry_gain_ramp` 和 `running_blend`。
+这里在 `on_prepare()` 首次遇到 Robot Layout 时按名称解析关节并申请缓冲，同时捕获进入动作时的姿态。控制周期只返回同一个数组。不要在 `on_bind()` 读取布局，此时首个机器人状态可能还没到。首次调试仍须确认关节方向和安全范围。`PoseState` 自动实现 `EntryFrameProvider` 和 `RunningFrameProvider`，因此可直接使用 `soft_switch`、`entry_gain_ramp` 和 `running_blend`。
 
 保持不变：`mod.yaml`、完整状态名、routes、按键绑定。
 
@@ -167,19 +182,37 @@ class WaveState(PoseState):
 
 ```python
 import math
+import numpy as np
 
 from bxi_example_py_elf3.framework.mod_api import ProceduralState
 
 
 class WaveState(ProceduralState):
+    def __init__(self, name, state_id):
+        super().__init__(name, state_id)
+        self._shoulder_index = None
+        self._elbow_index = None
+        self._base_position = None
+        self._layout = None
+
+    def on_prepare(self, ctx, from_state):
+        layout = ctx.robot_layout
+        if self._layout is not layout:
+            self._shoulder_index = layout.index("r_shoulder_y_joint")
+            self._elbow_index = layout.index("r_elbow_y_joint")
+            self._base_position = np.empty(layout.dof_num, dtype=np.float32)
+            self._layout = layout
+        np.copyto(self._base_position, ctx.last_motor_frame.qpos)
+
     def gains(self, ctx):
         return ctx.last_motor_frame.kp, ctx.last_motor_frame.kd
 
     def compute_frame(self, ctx, elapsed):
-        last = ctx.last_motor_frame
-        frame = self.frame(ctx, last.qpos)
-        frame.qpos[4] += 0.35
-        frame.qpos[5] += 0.25 * math.sin(2.0 * math.pi * 0.7 * elapsed)
+        frame = self.frame(ctx, self._base_position)
+        frame.qpos[self._shoulder_index] += 0.35
+        frame.qpos[self._elbow_index] += 0.25 * math.sin(
+            2.0 * math.pi * 0.7 * elapsed
+        )
         return frame
 ```
 
@@ -198,14 +231,15 @@ class WaveState(ProceduralState):
 ```python
 from dataclasses import dataclass
 import math
+import numpy as np
 
 from bxi_example_py_elf3.framework.mod_api import ProceduralState
 
 
 @dataclass(frozen=True)
 class WaveParams:
-    shoulder: int = 4
-    elbow: int = 5
+    shoulder: str = "r_shoulder_y_joint"
+    elbow: str = "r_elbow_y_joint"
     shoulder_offset: float = 0.35
     amplitude: float = 0.25
     frequency: float = 0.7
@@ -215,14 +249,29 @@ class WaveParams:
 class WaveState(ProceduralState[WaveParams]):
     Params = WaveParams
 
+    def __init__(self, name, state_id, params=None):
+        super().__init__(name, state_id, params)
+        self._shoulder_index = None
+        self._elbow_index = None
+        self._base_position = None
+        self._layout = None
+
+    def on_prepare(self, ctx, from_state):
+        layout = ctx.robot_layout
+        if self._layout is not layout:
+            self._shoulder_index = layout.index(self.params.shoulder)
+            self._elbow_index = layout.index(self.params.elbow)
+            self._base_position = np.empty(layout.dof_num, dtype=np.float32)
+            self._layout = layout
+        np.copyto(self._base_position, ctx.last_motor_frame.qpos)
+
     def gains(self, ctx):
         return ctx.last_motor_frame.kp, ctx.last_motor_frame.kd
 
     def compute_frame(self, ctx, elapsed):
-        last = ctx.last_motor_frame
-        frame = self.frame(ctx, last.qpos)
-        frame.qpos[self.params.shoulder] += self.params.shoulder_offset
-        frame.qpos[self.params.elbow] += self.params.amplitude * math.sin(
+        frame = self.frame(ctx, self._base_position)
+        frame.qpos[self._shoulder_index] += self.params.shoulder_offset
+        frame.qpos[self._elbow_index] += self.params.amplitude * math.sin(
             2.0 * math.pi * self.params.frequency * elapsed
         )
         return frame
@@ -232,8 +281,8 @@ class WaveState(ProceduralState[WaveParams]):
 
 ```yaml
     params:
-      shoulder: 4
-      elbow: 5
+      shoulder: r_shoulder_y_joint
+      elbow: r_elbow_y_joint
       shoulder_offset: 0.35
       amplitude: 0.20
       frequency: 0.8
@@ -254,33 +303,43 @@ class WaveState(ProceduralState[WaveParams]):
 ```python
 from dataclasses import dataclass
 import math
+import numpy as np
 
-from bxi_example_py_elf3.framework.mod_api import PolicyState
+from bxi_example_py_elf3.framework.inference import PolicyOutput
+from bxi_example_py_elf3.framework.mod_api import (
+    JointTargetBuffer,
+    PolicyState,
+)
 
 
 @dataclass(frozen=True)
 class WaveParams:
-    joint: int = 5
+    joint: str = "r_elbow_y_joint"
     amplitude: float = 0.20
     frequency: float = 0.8
 
 
 class WavePolicy:
-    def __init__(self, params):
+    def __init__(self, params, layout):
         self.params = params
         self.elapsed = 0.0
+        self.joint_index = layout.index(params.joint)
+        self.target = JointTargetBuffer(layout)
+        self.output = PolicyOutput(self.target.view)
+        self.base = np.empty(layout.dof_num, dtype=np.float32)
 
-    def reset(self):
+    def reset(self, base):
         self.elapsed = 0.0
+        np.copyto(self.base, base)
 
-    def infer(self, base, dt, advance):
-        qpos = base.copy()
-        qpos[self.params.joint] += self.params.amplitude * math.sin(
+    def infer(self, dt, advance):
+        np.copyto(self.target.position, self.base)
+        self.target.position[self.joint_index] += self.params.amplitude * math.sin(
             2.0 * math.pi * self.params.frequency * self.elapsed
         )
         if advance:
             self.elapsed += dt
-        return qpos
+        return self.target.position
 
 
 class WaveState(PolicyState[WavePolicy]):
@@ -290,19 +349,19 @@ class WaveState(PolicyState[WavePolicy]):
         return ctx.last_motor_frame.kp, ctx.last_motor_frame.kd
 
     def create_policy(self, ctx):
-        return WavePolicy(self.params)
+        return WavePolicy(self.params, ctx.robot_layout)
 
     def reset_policy(self, ctx, policy):
-        policy.reset()
+        policy.reset(ctx.last_motor_frame.qpos)
 
     def policy_entry_position(self, ctx, policy):
-        return ctx.last_motor_frame.qpos.copy()
+        return policy.base
 
     def infer_position(self, ctx, policy, dt, *, advance):
-        return policy.infer(ctx.last_motor_frame.qpos, dt, advance)
+        return policy.infer(dt, advance)
 ```
 
-`PolicyState` 会惰性调用 `create_policy()`；策略提供框架标准的 `inference_step/infer_step` 时在 `on_prepare()` 使用节点预热器，并保证 `advance=False` 传给策略。特殊模型可覆盖 `preheat_policy()`。以后把 `WavePolicy` 换成 ONNX/Torch 推理器时，状态图无需变化。
+`PolicyState` 会惰性调用 `create_policy()`；策略用长期 `JointTargetBuffer` 声明自己的输出布局，状态据此构造自然 `MotorFrame`。策略提供框架标准的 `step()` 时可使用节点预热器，并保证 `advance=False` 传给策略。特殊模型可覆盖 `preheat_policy()`。以后把 `WavePolicy` 换成框架的后端无关推理 Policy 时，状态图无需变化。
 
 保持不变：`mod.yaml`，包括 dataclass 参数。
 
@@ -310,7 +369,7 @@ class WaveState(PolicyState[WavePolicy]):
 
 ## 4B. MotionReplayState：固定模型动作直接复用
 
-如果模型已经提供 `start_frame/end_frame/target_dof_pos/kps/kds/inference_step()`，优先复用 `MotionReplayState`，不要重复写播放、预热、暂停和结束返回逻辑。
+如果策略提供当前 `ReplayPolicy` 契约——长期 `output`、`reset(frame)`、`step(frame, dt, advance=...)` 和 `finished(trim)`——优先复用 `MotionReplayState`，不要重复写播放、预热、暂停和结束返回逻辑。
 
 状态最小形态：
 
@@ -324,6 +383,7 @@ class WaveState(MotionReplayState):
             name,
             state_id,
             policy,
+            finish_state="com.bxi.basic_actions/normal",
             finish_trigger="wave_finished",
             end_frame_trim=20,
             end_transition={
@@ -335,7 +395,46 @@ class WaveState(MotionReplayState):
 
 这时策略通常来自第 6 节的 Resource，因此会增加 `plugin.py`。完整可运行模型例子见 [把模型动作封装成 Mod](Hands-On-Model-State)。
 
+`finish_state` 是必填项。框架不知道哪个状态是某台机器人的基础状态，因此不会隐式返回
+`normal`。模型的 action layout 也不等于机器人或状态的输出布局：29 关节模型可以运行在
+31 关节机器人上，缺少的两个状态输出必须由其他命令 Layer 或平台默认值补齐。
+
 停在本级：离线 motion + policy 的接口与 `ReplayPolicy` 一致。
+
+## 4C. 模型之外还有命令来源
+
+一个状态不必把所有关节都塞进模型 action。例如挥手动作可以由 29 关节策略提供基础命令，
+再由程序轨迹覆盖右臂，并由 ROS 话题或头部控制器提供新增的两个颈部关节：
+
+```python
+from bxi_example_py_elf3.framework.mod_api import (
+    JointCommandComposer,
+    JointCommandLayer,
+    JointLayout,
+    JointTargetBuffer,
+)
+
+HEAD_JOINTS = JointLayout(("neck_y_joint", "neck_z_joint"))
+
+self.policy_target = self.policy.output.joints
+self.state_output = JointLayout(
+    (*self.policy_target.layout.names, *HEAD_JOINTS.names)
+)
+self.head = JointTargetBuffer(HEAD_JOINTS)
+self.composer = JointCommandComposer(
+    self.state_output,
+    (
+        JointCommandLayer("policy", self.policy_target),
+        JointCommandLayer("head", self.head.view),
+    ),
+)
+```
+
+准备阶段创建 Layer、Buffer 和 Composer；控制周期只原地更新 `self.head.position/kp/kd`，然后
+调用 `self.composer.compose()`。如果一个来源有意覆盖另一个来源已经控制的关节，后置 Layer
+必须显式设置 `override=True`。完整例子、线程边界和所有权规则见
+[多来源关节命令合成](Joint-Command-Composition)，29/31/N 关节适配见
+[关节布局与映射](Joint-Layout-And-Mapping)。
 
 ## 5. 直接实现 RobotControlState
 
@@ -361,9 +460,9 @@ class WaveState(RobotControlState, EntryFrameProvider, RunningFrameProvider):
 
     def _calculate(self, ctx, elapsed):
         last = ctx.last_motor_frame
-        qpos = last.qpos.copy()
-        # 在这里可以读取传感器、做 IK、MPC、滤波或任意业务计算。
-        return self._motor_frame(ctx, qpos, last.kp, last.kd)
+        frame = self._motor_frame(ctx, last.qpos, last.kp, last.kd)
+        # 在这里可以原地写 frame.qpos，读取传感器、做 IK、MPC 或滤波。
+        return frame
 
     def get_entry_frame(self, ctx):
         return self._calculate(ctx, 0.0)
@@ -381,7 +480,7 @@ class WaveState(RobotControlState, EntryFrameProvider, RunningFrameProvider):
         )
 ```
 
-如果不使用需要进入帧/运行帧的过渡，可以不实现相应 Protocol。`on_exit()` 默认保存最后电机帧；覆盖时通常应先或后调用 `super().on_exit(ctx)`。
+如果不使用需要进入帧/运行帧的过渡，可以不实现相应 Protocol。`on_exit()` 默认不做额外工作；只有状态确实拥有运行期资源或需要记录业务状态时才覆盖它。
 
 保持不变：`factory: state:WaveState` 仍有效；无参数构造仍无需 `plugin.py`。
 
@@ -405,8 +504,8 @@ com.example.wave/
 先建立 `assets/wave.yaml`：
 
 ```yaml
-shoulder: 4
-elbow: 5
+shoulder: r_shoulder_y_joint
+elbow: r_elbow_y_joint
 shoulder_offset: 0.35
 amplitude: 0.20
 frequency: 0.8
@@ -417,43 +516,54 @@ frequency: 0.8
 ```python
 from dataclasses import dataclass
 import math
+import numpy as np
 
-from bxi_example_py_elf3.framework.mod_api import PolicyState
+from bxi_example_py_elf3.framework.mod_api import ProceduralState
 
 
 @dataclass(frozen=True)
 class WaveProfile:
-    shoulder: int
-    elbow: int
+    shoulder: str
+    elbow: str
     shoulder_offset: float
     amplitude: float
     frequency: float
 
 
-class WaveState(PolicyState[WaveProfile]):
+class WaveState(ProceduralState):
     def __init__(self, name, state_id, profile):
-        super().__init__(name, state_id, profile)
-        self.elapsed = 0.0
+        super().__init__(name, state_id)
+        self._profile_handle = profile
+        self._profile = None
+        self._shoulder_index = None
+        self._elbow_index = None
+        self._base_position = None
+        self._layout = None
+
+    def on_prepare(self, ctx, from_state):
+        profile = self._profile_handle.get()
+        self._profile = profile
+        layout = ctx.robot_layout
+        if self._layout is not layout:
+            self._shoulder_index = layout.index(profile.shoulder)
+            self._elbow_index = layout.index(profile.elbow)
+            self._base_position = np.empty(layout.dof_num, dtype=np.float32)
+            self._layout = layout
+        np.copyto(self._base_position, ctx.last_motor_frame.qpos)
 
     def gains(self, ctx):
         return ctx.last_motor_frame.kp, ctx.last_motor_frame.kd
 
-    def reset_policy(self, ctx, profile):
-        self.elapsed = 0.0
-
-    def policy_entry_position(self, ctx, profile):
-        qpos = ctx.last_motor_frame.qpos.copy()
-        qpos[profile.shoulder] += profile.shoulder_offset
-        return qpos
-
-    def infer_position(self, ctx, profile, dt, *, advance):
-        qpos = self.policy_entry_position(ctx, profile)
-        qpos[profile.elbow] += profile.amplitude * math.sin(
-            2.0 * math.pi * profile.frequency * self.elapsed
+    def compute_frame(self, ctx, elapsed):
+        profile = self._profile
+        if profile is None:
+            raise RuntimeError("wave resource has not been prepared")
+        frame = self.frame(ctx, self._base_position)
+        frame.qpos[self._shoulder_index] += profile.shoulder_offset
+        frame.qpos[self._elbow_index] += profile.amplitude * math.sin(
+            2.0 * math.pi * profile.frequency * elapsed
         )
-        if advance:
-            self.elapsed += dt
-        return qpos
+        return frame
 ```
 
 `plugin.py` 完整内容：
@@ -478,8 +588,8 @@ def create_mod(context):
         with path.open("r", encoding="utf-8") as input_file:
             raw = yaml.safe_load(input_file)
         return WaveProfile(
-            shoulder=int(raw["shoulder"]),
-            elbow=int(raw["elbow"]),
+            shoulder=str(raw["shoulder"]),
+            elbow=str(raw["elbow"]),
             shoulder_offset=float(raw["shoulder_offset"]),
             amplitude=float(raw["amplitude"]),
             frequency=float(raw["frequency"]),
@@ -498,7 +608,7 @@ def create_mod(context):
     )
 ```
 
-`state.py` 中让状态接收 `ResourceHandle`。若继承 `PolicyState`，直接把 handle 传给 `super().__init__(name, state_id, policy)`；第一次 prepare/inference 才会调用 `handle.get()`。
+`state.py` 中让状态接收 `ResourceHandle`，并在 `on_prepare()` 解析资源和具名关节。这样 lazy 资源不会在 import 或构造阶段加载，控制周期也不会反复调用 `get()` 或查询名称。模型策略可直接把 `ResourceHandle[Policy]` 交给 `PolicyState` 或 `MotionReplayState`。
 
 `mod.yaml` 改两处：
 
@@ -623,20 +733,21 @@ from std_msgs.msg import Float32
 
 
 def on_bind(self, ctx):
+    node = ctx.ros_node
     self.external_scale = 1.0
     self.enabled = True
-    self.subscription = ctx.create_subscription(
+    self.subscription = node.create_subscription(
         Float32,
         "/wave/amplitude_scale",
         self._on_scale,
         10,
     )
-    self.service = ctx.create_service(
+    self.service = node.create_service(
         SetBool,
         "/wave/enable",
         self._on_enable,
     )
-    self.timer = ctx.create_timer(1.0, self._on_timer)
+    self.timer = node.create_timer(1.0, self._on_timer)
 
 def _on_scale(self, message):
     # callback 只更新状态私有数据，不直接发电机命令。
@@ -653,15 +764,16 @@ def _on_timer(self):
     pass
 
 def on_unbind(self, ctx):
-    ctx.destroy_timer(self.timer)
-    ctx.destroy_service(self.service)
-    ctx.destroy_subscription(self.subscription)
+    node = ctx.ros_node
+    node.destroy_timer(self.timer)
+    node.destroy_service(self.service)
+    node.destroy_subscription(self.subscription)
     self.timer = None
     self.service = None
     self.subscription = None
 ```
 
-之后在 `_calculate()` 或 `infer_position()` 中读取 `enabled/external_scale`。节点关闭时框架会对状态调用 `on_unbind()`；忘记释放会让订阅、service 或 callback 无法按生命周期确定地销毁。
+之后在 `_calculate()` 或 `compute_frame()` 中读取 `enabled/external_scale`。`RobotControlContext` 只通过 `ctx.ros_node` 暴露 ROS 节点，不代理 `create_*`/`destroy_*`。节点关闭时框架会对状态调用 `on_unbind()`；忘记释放会让订阅、service 或 callback 无法按生命周期确定地销毁。
 
 保持不变：Mod ID、状态名、routes、Resource 和 Transition。
 
