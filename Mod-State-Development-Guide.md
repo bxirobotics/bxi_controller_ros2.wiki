@@ -458,6 +458,10 @@ class WaveState(RobotControlState, EntryFrameProvider, RunningFrameProvider):
     def on_enter(self, ctx):
         self.elapsed = 0.0
 
+    def is_available(self, ctx):
+        # 没有外部依赖的状态无需覆盖；基类默认返回 True。
+        return True
+
     def _calculate(self, ctx, elapsed):
         last = ctx.last_motor_frame
         frame = self._motor_frame(ctx, last.qpos, last.kp, last.kd)
@@ -481,6 +485,14 @@ class WaveState(RobotControlState, EntryFrameProvider, RunningFrameProvider):
 ```
 
 如果不使用需要进入帧/运行帧的过渡，可以不实现相应 Protocol。`on_exit()` 默认不做额外工作；只有状态确实拥有运行期资源或需要记录业务状态时才覆盖它。
+
+依赖外部传感器或服务时可覆盖 `is_available(ctx) -> bool`。它是进入状态前的快速健康检查，
+必须非阻塞、无副作用，只读取已由 callback 或后台节点维护的快照。返回 `False` 时状态机
+保持现状，不调用目标状态的 `on_prepare()`；`ctx.request_state()` 同时返回 `False`。默认实现
+返回 `True`，因此现有状态不需要修改。
+
+框架为罕见的维护和诊断操作保留 `ctx.request_state(..., force=True)`。它只跳过
+`is_available()`，不会吞掉配置、节点启动或生命周期错误；业务动作不要默认开启。
 
 保持不变：`factory: state:WaveState` 仍有效；无参数构造仍无需 `plugin.py`。
 

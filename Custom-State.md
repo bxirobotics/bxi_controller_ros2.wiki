@@ -79,6 +79,11 @@ class HoldState(PoseState):
 
 当需要自行控制生命周期、传感器处理、输出时序或特殊 capability 时，直接继承 `RobotControlState`。从便捷类切换到核心类不要求修改 Mod 清单中的状态名和 routes。
 
+状态依赖相机、定位、外部服务或其他可能暂时失效的前置条件时，覆盖
+`is_available(ctx) -> bool`。状态机在准备 Transition 之前调用它；返回 `False` 会拒绝本次
+切换，当前状态和正在执行的 Transition 都保持不变，目标状态的 `on_prepare()` 也不会执行。
+该方法必须非阻塞、无副作用，且不能在其中加载模型或等待消息。默认实现返回 `True`。
+
 ## 显式工厂
 
 ```python
@@ -254,12 +259,32 @@ Composer 不订阅话题、不调用模型，也不决定数据超时策略。RO
 ## 主动切换和 action
 
 ```python
-ctx.request_state(
+accepted = ctx.request_state(
     "com.bxi.basic_actions/normal",
     trigger="motion_finished",
     transition={"profile": "dual_running_blend", "duration": 0.5},
 )
 ```
+
+`request_state()` 返回 `bool`。`True` 表示请求已被接受并已开始 Transition，或者带 `delay`
+的请求已进入等待队列；它不表示非瞬时 Transition 已经完成。`False` 表示目标状态当前
+`is_available()` 为假，或目标 Mod 节点未能启动，框架没有开始切换。未知状态、错误
+Transition 等配置问题仍抛异常，不会用 `False` 隐藏。延迟请求在入队和延迟到期时各检查
+一次，避免等待期间依赖失效。
+
+极少数维护、诊断或明确的人工接管场景可以传 `force=True`：
+
+```python
+ctx.request_state(
+    "com.example.sensor/action",
+    trigger="maintenance_override",
+    force=True,
+)
+```
+
+`force` 默认是 `False`，只绕过目标状态的 `is_available()`；它不会忽略未知状态、Transition
+配置错误、`on_prepare()` 异常或 Mod 节点启动失败。强制进入也不会关闭状态自己的运行期
+安全保护，例如深度断流后退回 `normal`。普通动作和安全状态切换不应使用它。
 
 ```python
 def on_action(self, ctx, action_name):

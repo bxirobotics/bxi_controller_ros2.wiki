@@ -49,7 +49,7 @@ RealSenseDepthPublisher（Mod 内置独立进程）
     ↓ sensor_msgs/Image
 NormalDepthState：订阅、校验、超时和生命周期
     ↓ float32 深度矩阵 + 机器人状态
-policies/depth.py：观测构造、深度预处理和后端推理
+mods/com.bxi.normal_depth/depth.py：观测构造、深度预处理和后端推理
     ↓ 29 维关节目标
 RobotControlState：MotorFrame、Transition 和安全退出
 ```
@@ -219,6 +219,25 @@ def on_unbind(self, ctx):
 
 如果漏掉这一步，节点关闭时订阅不能按状态生命周期确定地释放，状态对象持有的回调和模型也更难完成清理。
 
+`on_bind()` 在整个框架启动时执行，不是进入深度状态时执行。因此订阅会持续缓存最新合法
+深度帧，即使机器人当前处于 `normal`。利用这份缓存实现状态入口可用性检查：
+
+```python
+def is_available(self, ctx):
+    with self._depth_lock:
+        depth = self._depth_rotated
+        timestamp = self._last_depth_time
+    return (
+        depth is not None
+        and timestamp is not None
+        and time.monotonic() - timestamp <= self.depth_timeout_sec
+    )
+```
+
+状态机先调用这个方法，再启动目标状态节点、执行 `on_prepare()` 和创建 Transition。没有收到
+首帧或最后一帧已超时时，激活请求直接返回 `False` 并留在原状态，不再先进入深度状态等待
+0.5 秒。检查只读取已有快照，不能在控制线程等待相机，也不能借此触发模型加载。
+
 ## 第 5 步：正确解码 `sensor_msgs/Image`
 
 简单的 `reshape(height, width)` 不够可靠，因为 ROS Image 允许行跨度 `step` 大于有效像素宽度，还要考虑大小端和不同编码。
@@ -256,7 +275,7 @@ depth_rotated = np.ascontiguousarray(
 
 ## 第 6 步：把策略实现和通用推理框架分开
 
-深度策略不是通用的单输入 ONNX。`policies/depth.py` 同时承担以下工作：
+深度策略不是通用的单输入 ONNX。Mod 内的 `depth.py` 同时承担以下工作：
 
 - 用 `ELF3_ISAAC_PARAMETERS.layout` 声明深度模型真实的 observation/action 顺序，并让
   `JointInputBinding` 按名称组织机器人状态。
@@ -274,15 +293,15 @@ Isaac 顺序。策略的 `joint_contract` 直接引用 `ELF3_ISAAC_PARAMETERS.la
 四类参数因此共享同一个具名契约，不需要手写 Isaac/MuJoCo 数字换序表，也不会出现四组
 看不出顺序的平行数组。
 
-这段逻辑是 ELF3 的内置具体策略，因此放在：
+这段逻辑只服务于深度行走 Mod，因此和状态、插件放在同一个 Mod 内：
 
 ```text
-bxi_example_py_elf3/policies/depth.py
+mods/com.bxi.normal_depth/depth.py
 ```
 
-它依赖通用 `framework/inference/`，但通用框架不会反向导入 ELF3 策略。模型资产仍归
-`mods/com.bxi.normal_depth/assets/` 所有，Mod 的 `plugin.py` 负责用资产路径创建策略资源。
-这样后端、历史缓冲和关节契约可移植，而 ELF3 策略与通用框架不会混在同一目录。
+它依赖通用 `framework/inference/` 和公开的 ELF3 具名关节参数，但公共 `policies` 与通用
+框架都不会反向导入该 Mod。`plugin.py` 用相对导入 `.depth` 创建策略资源，模型资产仍归
+同一个 Mod 的 `assets/` 所有。删除或替换 Mod 时，状态、策略、相机节点和资产可以一起处理。
 
 两个模型共享基础推理类，但采用不同 profile：
 
@@ -590,12 +609,13 @@ with self._depth_lock:
 
 ## 第 11 步：补齐失联和姿态保护
 
-深度行走不能在感知输入失效后无限继续。`on_update()` 的检查顺序是：
+入口检查只能保证“切换这一刻”有新鲜深度，不能代替运行期失联保护。深度行走激活后仍不能
+在感知输入失效后无限继续。`on_update()` 的检查顺序是：
 
 1. 机器人姿态不安全：立即请求 `zero_torque`。
 2. 深度数据超过超时：请求返回普通 `normal`。
 3. 有有效深度：运行策略并应用 MotorFrame。
-4. 还没收到首帧但尚未超时：保持过渡前的最后控制输出，不发送伪造深度推理结果。
+4. 极短的回调竞争窗口内暂时取不到帧：不发送伪造深度推理结果。
 
 核心逻辑：
 
@@ -677,7 +697,7 @@ depth state mode=origin_camera, topic=/camera/depth/image_36x48, post-rotation s
 
 - `mod.yaml` 负责依赖、参数、界面和状态图。
 - `plugin.py` 负责有类型的 Resource 和显式状态工厂。
-- `policies/depth.py` 负责 ELF3 动作领域专属的观测与推理。
+- `mods/com.bxi.normal_depth/depth.py` 负责该 Mod 专属的观测与推理。
 - `state.py` 负责 ROS 生命周期、实时数据协调和机器人安全。
 - 外部节点只遵守 ROS 消息契约，不需要知道 Mod 的实现。
 

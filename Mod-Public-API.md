@@ -63,6 +63,14 @@ from bxi_example_py_elf3.framework.mod_api import (
 `MotorFrame.layout` 输出 29、31 或任意 N 个关节；Framework 在 `set_motor_target()` 中按名称
 解析成完整 Robot Layout。需要最近完整命令时读取 `ctx.last_motor_frame`。
 
+`RobotControlState.is_available(ctx)` 是进入前的非阻塞健康检查，默认返回 `True`。状态机只有
+在目标可用时才准备 Transition。`request_state()` 返回请求是否被接受：`True` 表示已开始或
+已排队，不表示 Transition 已完成；`False` 表示目标当前不可用或目标 Mod 节点启动失败，
+且未开始切换。
+
+`request_state(..., force=True)` 可在明确的维护/诊断场景绕过 `is_available()`，默认关闭。
+它不绕过状态名、Transition、节点启动和状态生命周期错误，不应作为普通切换的默认选项。
+
 一个状态的关节命令来自多个生产者时，使用 `JointCommandComposer`。生产者可以是模型、
 话题快照、IK、轨迹或任何状态逻辑；Composer 只读取其长期复用的 `JointTargetView`，不参与
 生产者生命周期。输出覆盖关系、完整性和名称映射在构造时编译，详见
