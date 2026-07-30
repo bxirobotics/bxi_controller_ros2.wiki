@@ -350,6 +350,8 @@ nodes:
   depth_camera:
     entrypoint: camera_node:create_node
     execution: process
+    scheduling:
+      cpu_affinity: shared
     lifecycle: state
     states: [normal_depth]
     manifest:
@@ -383,6 +385,9 @@ def create_node(context: NodeBuildContext):
 ```
 
 - `execution` 可为 `in_process`（默认，加入控制器的 `MultiThreadedExecutor`）或 `process`（独立 Python 子进程）。
+- `scheduling.cpu_affinity` 仅用于 `execution: process`，接受统一角色 `control`、
+  `compute`、`background`、`shared`、`all`、`inherit`；默认 `shared`。兼容数字和数字
+  列表，但跨平台 Mod 不应依赖具体核号。`in_process` 声明该字段会被拒绝。
 - `lifecycle` 可为 `mod`（默认，Mod 启用期间常驻）或 `state`。
 - `lifecycle: state` 必须给出非空 `states`；框架在目标状态 `on_prepare()` 前启动节点，在过渡取消或离开最后一个关联状态后停止。多个状态共享一个节点时使用引用计数。
 - `manifest.label` 必须是非空字符串；`params` 原样传给 `NodeBuildContext`。

@@ -18,7 +18,7 @@ control_runtime:
   maintenance_guard_sec: 0.005
   python_switch_interval_sec: 0.001
   spin_wait_us: -1
-  cpu_affinity: -1
+  cpu_affinity: control
   realtime_priority: 0
 ```
 
@@ -26,7 +26,8 @@ control_runtime:
 - `compute_budget_sec`：单轮控制计算的目标耗时预算。它只用于统计预算超限，
   不会改变 20 ms 推理释放时间轴；硬截止时间始终是本轮释放后的下一个周期。
 - `deadline_tolerance_sec`：释放唤醒或完成时间超过对应截止点后的额外容差。
-- `cpu_affinity`：`-1` 表示不绑核，非负值表示控制线程绑定的 CPU。
+- `cpu_affinity`：控制线程使用的跨平台 CPU 角色，默认 `control`。数字和数字列表仅保留
+  给旧配置及诊断，不建议 Mod 或平台配置写死核号。
 - `realtime_priority`：`0` 表示普通调度，`1..99` 尝试启用
   `SCHED_FIFO`；权限不足时记录警告并继续使用普通调度。
 - `maintenance_hz`：Runtime 自有低频线程的 Mod 进程监管频率，不进入 50 Hz
@@ -70,6 +71,34 @@ Runtime 和 Scheduler 的 INFO、WARNING、ERROR 使用彼此独立的 Python �
 
 `control_runtime` 在构造 `RobotControlFramework` 前从系统配置中移除，因此不会
 参与状态图或 Mod 配置合并。仿真、真机以及未来的非 ROS 平台适配器共用同一运行时。
+
+## 跨平台 CPU 角色
+
+框架只公开一组稳定的用途名称，RK3588、x86、Jetson 和后续平台使用相同标识：
+
+| 角色 | 含义 |
+| --- | --- |
+| `control` | 控制循环专用的一个最高性能逻辑 CPU；它所在的整个物理核不再分给 `shared` |
+| `compute` | 除控制物理核外的其他最高性能核；适合推理、视觉和重计算节点 |
+| `background` | 效率较低的核；适合日志、设备管理和低频服务 |
+| `shared` | 排除控制物理核后的所有可用 CPU；独立 Mod 进程的默认值 |
+| `all` | 当前进程受 cgroup/systemd/taskset 约束后仍允许使用的全部 CPU |
+| `inherit` | 不额外缩小框架启动时的允许集合，主要用于旧配置兼容 |
+
+启动时框架先读取 `sched_getaffinity()`，因此不会突破容器、cgroup、systemd 或外部
+`taskset` 的限制；再读取 Linux CPU topology 的 `thread_siblings_list`，避免只保留
+同一物理核的另一个 SMT 线程。性能分组优先使用 `cpu_capacity`，没有时依次使用
+`cpuinfo_max_freq`、`scaling_max_freq`；无法区分大小核的平台按同构 CPU 处理。实际解析
+结果会以一条 `CPU affinity roles: ...` INFO 日志输出。
+
+如果机器只有一个可用物理核，`shared/compute/background` 会安全退化为当前允许集合，
+此时无法实现控制核隔离，但程序仍可运行。显式数字或列表只要包含 cgroup 之外的 CPU，
+框架就会在启动阶段报出请求集合和实际允许集合，而不是静默忽略。
+
+控制线程仅绑定 `control` 解析出的 CPU，不再给整个 ROS 主进程设置 launch `taskset`。
+Mod 独立进程由专用生成线程创建；该线程在调用 `Popen` 前切换到节点目标角色，使
+Python、C++、ROS executable、普通 command 及其后代从创建瞬间继承正确 affinity。
+这避免状态切换从已绑核控制线程启动节点时，节点短暂或永久困在控制核上。
 
 `bxi_example_py_elf3_mjlab` 保持原有调度，不受这些参数影响。
 

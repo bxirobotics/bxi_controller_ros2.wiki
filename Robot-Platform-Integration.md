@@ -98,6 +98,11 @@ class ControlPlatformAdapter(Protocol):
 这三个方法都运行在控制线程。不能在其中等待 service、睡眠、读取磁盘、创建模型 Session
 或大量输出日志；这些耗时会直接占用控制周期。
 
+平台适配器也不应给整个主进程添加 `taskset`。`control_runtime.cpu_affinity: control`
+会按本机 topology 只绑定控制线程；Mod 独立进程默认使用 `shared`，需要重计算时在节点
+清单声明 `scheduling.cpu_affinity: compute`。所有平台共用这些用途名称，具体 CPU
+编号由框架在 cgroup 允许集合内解析，详见[框架控制调度](Control-Scheduler)。
+
 ## 输入契约：RobotObservation
 
 当前接口为：

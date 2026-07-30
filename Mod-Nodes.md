@@ -105,6 +105,8 @@ nodes:
     runtime: executable
     entrypoint: detector_node
     execution: process
+    scheduling:
+      cpu_affinity: compute
     lifecycle: state
     states: [detect]
     arguments: [--device, "0"]
@@ -136,6 +138,8 @@ nodes:
 - `entrypoint`：其格式由 `runtime` 决定，具体见下文。
 - `execution`：Python 节点支持 `in_process` 和 `process`；原生节点必须是
   `process`。原生节点省略该字段时默认使用 `process`。
+- `scheduling.cpu_affinity`：独立进程使用的跨平台 CPU 角色。省略时默认 `shared`；
+  常用值为 `compute`、`background`、`shared`。只适用于 `execution: process`。
 - `lifecycle`：`mod` 表示随 Mod 常驻，`state` 表示仅在 `states` 指定的状态
   活跃或预加载时运行。
 - `arguments`：放在可执行文件之后、`--ros-args` 之前的普通程序参数。
@@ -162,6 +166,33 @@ nodes:
 ```
 
 临时参数文件由节点管理器持有，在管理器关闭时删除。
+
+## CPU 调度角色
+
+Mod 不应根据 RK3588、x86 或 Jetson 自己选择 CPU 编号。需要偏向计算核时只声明用途：
+
+```yaml
+nodes:
+  inference_worker:
+    runtime: command
+    entrypoint: bin/inference_worker
+    execution: process
+    scheduling:
+      cpu_affinity: compute
+    lifecycle: mod
+    manifest:
+      label: 推理工作进程
+```
+
+可用角色是 `control`、`compute`、`background`、`shared`、`all` 和 `inherit`；详细解析
+规则见[框架控制调度](Control-Scheduler)。独立节点默认 `shared`，通常无需配置。相机、
+推理等持续计算节点可选择 `compute`，低频设备服务可选择 `background`。除非专门诊断，
+不要给 Mod 写数字或 CPU 列表，也不要在 entrypoint 中再次执行 `taskset`。
+
+`in_process` 节点与 Framework 共用进程和 executor，不能拥有独立的进程 affinity；
+为其声明 `scheduling` 会在加载阶段报错。需要独立 CPU 角色时改用
+`execution: process`。节点的 affinity 会发布为 `cpu_affinity` 和
+`resolved_cpu_affinity`，便于在状态快照中确认角色及本机实际 CPU 集合。
 
 ## Python 节点
 
