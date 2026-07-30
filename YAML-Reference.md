@@ -140,6 +140,7 @@ Transition 是源状态与目标状态之间的切换策略，决定切换期间
 | `conflicts` | 是 | 不能同时启用的 Mod id 列表；没有冲突时写 `[]` |
 | `python_exports` | 是 | 暂时导出的顶层 Python 包；没有时写 `[]` |
 | `runtime_requirements` | 是 | Python、ROS 和系统动态库依赖；三类均须显式填写 |
+| `runtime_profiles` | 否 | 节点可选的 Host、Vendor 或 Portable 进程运行环境 |
 | `events` | 否 | 遥控槽位到事件的映射 |
 | `speed_profiles` | 否 | Mod 私有速度 profile |
 | `transition_profiles` | 否 | Mod 私有过渡 profile |
@@ -238,6 +239,44 @@ mods/com.example.camera/
 资源的加载策略不属于 YAML。插件注册资源时使用
 `context.register_resource(..., loading="eager")` 或 `loading="lazy"`；这样资源
 工厂与加载策略保持在同一处代码中。
+
+### runtime_profiles
+
+`runtime_profiles` 是可选能力；没有该字段的 Mod 继续使用宿主环境。Profile 可写成单个
+candidate，或显式给出有序 fallback：
+
+```yaml
+runtime_profiles:
+  host_only:
+    mode: host
+
+  bundled_sdk:
+    mode: vendor
+
+  portable_sdk:
+    candidates:
+      - mode: portable
+        root: runtime/{platform}
+        python: python/bin/python3
+        executable_paths: [bin, python/bin]
+        library_paths: [lib, python/lib]
+        isolated: true
+      - mode: host
+```
+
+- `host` 不要求 Mod 携带环境，由用户自行安装 pip/apt/ROS 依赖。
+- `vendor` 使用现有 `vendor/python/<平台-Python ABI>`、`vendor/python/common` 和
+  `vendor/lib/<平台>`。
+- `portable` 从 Mod 内相对 `root` 原地运行；`python` 可选，C++ 等原生进程可以只使用
+  `executable_paths` 和 `library_paths`。
+- `{platform}` 和 `{python_tag}` 由框架展开。绝对路径、`..` 和逃出 Mod/runtime 根的
+  符号链接会被拒绝。
+- Portable 默认 `isolated: true`，且只允许 `execution: process`。
+- fallback 只跳过完全不存在的 candidate；已存在但损坏的 Portable 环境不会降级。
+
+节点通过 `runtime_profile: portable_sdk` 引用。`command` 脚本可使用
+`interpreter: bundled-python` 直接选择 Portable profile 声明的解释器。节点状态快照会
+发布 `runtime_profile`、`runtime_mode` 和实际 `runtime_root`，方便确认最终选择。
 
 ### events
 
@@ -353,6 +392,7 @@ def create_node(context: NodeBuildContext):
   它只应用于确定性配置错误，不应包含一般运行时崩溃使用的退出码。
 - `runtime` 支持 `python`（默认）、`executable`、`ros` 和 `command`。`command` 是不
   自动追加 `--ros-args` 的普通 Mod 内命令，必须使用 `execution: process`。
+- `runtime_profile` 可选引用顶层运行环境；Portable 必须使用 `execution: process`。
 - `depends_on` 声明节点依赖；框架按依赖顺序启动并逆序关闭。局部名称自动限定到当前
   Mod，未知依赖和依赖环会在加载阶段报错。
 - `shutdown` 可配置 `signal`、`terminate_after` 和 `kill_after`。默认先发

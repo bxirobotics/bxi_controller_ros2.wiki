@@ -46,6 +46,57 @@ Mod API 2.2 支持四种节点运行时，同时复用相同的生命周期、�
 使用 `executable`、`ros` 或 `command` 的 Mod 应声明当前公共 API 范围
 `api: ">=2,<3"`。
 
+## 可选运行环境 profile
+
+不声明 `runtime_profiles` 时保持最低门槛：节点使用宿主 Python、ROS 和系统库，依赖由
+用户自行通过 pip/apt 等方式准备。需要随目录移动依赖时，Mod 才选择 `vendor` 或
+`portable`；三种模式最终进入同一个进程管理器：
+
+| mode | 用途 | 是否携带 Python | 是否允许 `in_process` |
+| --- | --- | --- | --- |
+| `host` | 默认；使用宿主环境 | 否 | 是 |
+| `vendor` | 宿主 Python 加 `vendor/python`、`vendor/lib` | 否 | 是，但原生符号可能冲突 |
+| `portable` | Mod 内完整运行根，适用于 Python/C++/厂商 SDK | 可选 | 否，必须独立进程 |
+
+Portable 示例：
+
+```yaml
+runtime_profiles:
+  device:
+    candidates:
+      - mode: portable
+        root: runtime/{platform}
+        python: python/bin/python3
+        executable_paths: [bin, python/bin]
+        library_paths: [lib, python/lib]
+      - mode: host
+
+nodes:
+  device_manager:
+    runtime: command
+    entrypoint: scripts/device_manager.py
+    interpreter: bundled-python
+    execution: process
+    runtime_profile: device
+    lifecycle: mod
+    manifest:
+      label: 设备管理器
+```
+
+`{platform}` 使用框架当前的平台标签；也可在路径中使用 `{python_tag}`。所有路径都必须
+是 Mod 内的安全相对路径，移动整个 Mod 后会按新根目录重新解析。Portable 目录不存在
+时才会尝试后续 candidate；目录已经存在但 Python 不可执行、声明目录缺失或符号链接
+逃出运行根时，节点直接标记为不可用，不会静默退回宿主环境。
+
+`bundled-python` 表示使用选中 profile 的 `python`，框架会直接启动该解释器并向完整
+进程树传播 `BXI_RUNTIME_ROOT`、`BXI_PYTHON_EXECUTABLE`、`PATH`、`PYTHONHOME` 和
+`LD_LIBRARY_PATH`。Portable 默认清除继承的 `PYTHONPATH/PYTHONHOME` 并关闭 user site；
+节点级 `runtime_requirements` 也使用同一个解释器和最终环境做真实 import 检查。
+
+一个 Mod 可以按节点混用三种模式。例如控制状态和 ROS bridge 使用 Host，厂商 SDK
+manager 使用 Portable。自定义 Python 或原生依赖不能放进 `in_process` 节点；一个
+进程无法同时拥有彼此隔离的 Python 解释器和动态库命名空间。
+
 ## 公共格式
 
 ```yaml
@@ -80,6 +131,8 @@ nodes:
 
 - `runtime`：`python`、`executable`、`ros` 或 `command`。为兼容旧 Mod，省略时默认为
   `python`。
+- `runtime_profile`：可选的顶层 `runtime_profiles` 名称；省略时沿用 Host/既有 Vendor
+  行为。
 - `entrypoint`：其格式由 `runtime` 决定，具体见下文。
 - `execution`：Python 节点支持 `in_process` 和 `process`；原生节点必须是
   `process`。原生节点省略该字段时默认使用 `process`。

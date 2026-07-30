@@ -193,6 +193,7 @@ Mod 的 `assets/` 内存在的文件。预加载失败会直接阻止框架启�
 - `transition_profiles`
 - `python_exports`
 - `runtime_requirements`
+- `runtime_profiles`
 
 本地状态、事件和 profile 会自动加 `id/` 前缀。系统级 transition profile（如 `soft_switch`）保持全局名称。
 
@@ -201,6 +202,10 @@ Mod 的 `assets/` 内存在的文件。预加载失败会直接阻止框架启�
 `python_exports` 用于把 Mod 内的顶层 Python 包临时加入导入路径。导出的目录必须包含 `__init__.py`，不同 Mod 不得导出同名包。节点关闭 `ModRuntime` 时会移除对应模块和路径。
 
 `runtime_requirements` 声明 Python import、ROS package 和系统动态库依赖。缺失的 Mod 或节点会进入 `unavailable`，检查不会自动安装软件。Mod 自带依赖按平台放在 `vendor/python/<平台-Python ABI>` 和 `vendor/lib/<平台>`，跨平台纯 Python 包可放在 `vendor/python/common`。运行时只注入当前平台兼容目录，然后才回退宿主环境；其他架构的 bundle 会被忽略并产生明确警告。
+
+`runtime_profiles` 是按节点选择的可选上限：简单 Mod 不声明时继续使用宿主环境；轻量
+依赖可使用 Vendor；需要把 Python、C++ 程序和厂商用户态动态库随整个 Mod 目录迁移时
+使用 Portable。Portable 只支持独立进程，不改变状态类和主控制进程的 Python 环境。
 
 ## 依赖和版本
 
