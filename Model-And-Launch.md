@@ -89,6 +89,49 @@ class MotionState(RobotControlState, EntryFrameProvider):
 `mods/com.bxi.normal_depth/depth.py`，只依赖通用 `framework/inference`，公共 policies 不会
 反向导入它。可替换的相机或感知节点通过标准 ROS 话题接入，不属于模型 Resource。
 
+## 深度模型的 RKNN INT8 校准
+
+量化校准必须使用模型真正收到的输入分布。不要拿随机数组或原始相机帧直接
+校准：深度策略的输入还包含 observation history、深度裁剪、归一化和多帧选择。
+
+框架提供 `CalibrationDatasetRecorder`。它在最终 `_policy_inputs` 构造完成后做
+连续 `float32` 快照，并把磁盘 IO 放到后台线程。启动时显式打开：
+
+```bash
+BXI_RKNN_CALIBRATION_DIR=/tmp/bxi_rknn_calibration \
+BXI_RKNN_CALIBRATION_EVERY=5 \
+BXI_RKNN_CALIBRATION_MAX=500 \
+ros2 launch bxi_example_py_elf3 example_demo_hw.launch.py
+```
+
+变量含义：
+
+- `BXI_RKNN_CALIBRATION_DIR`：校准集根目录；不设置就完全关闭采集。
+- `BXI_RKNN_CALIBRATION_EVERY`：每多少次真实推进的策略调用采一组，默认 5。
+- `BXI_RKNN_CALIBRATION_MAX`：每个模型最多保留多少组，默认 500。
+
+每个模型独立生成 `<root>/<model>/dataset.txt`、`capture.json` 和每个输入对应的
+`.npy`。一行严格对应一次推理，文件顺序就是 ONNX 输入顺序，因此同样支持未来
+的 N 输入模型。预览过渡使用的 `advance=False` 不会污染校准集。
+
+只有实际运行的策略才会产生样本。当前默认 `mode: origin_camera` 对应
+`dagger2.onnx`；要采集 `normal_depth.onnx`，需切换为 `mode: depth_walk` 另跑一次。
+
+把校准目录复制到安装了 RKNN Toolkit2 2.3.2 的 x86_64 转换机后执行：
+
+```bash
+PYTHONNOUSERSITE=1 python3 tools/benchmark/quantize_rknn.py \
+  src/bxi_example_py_elf3/mods/com.bxi.normal_depth/assets/dagger2.onnx \
+  src/bxi_example_py_elf3/mods/com.bxi.normal_depth/assets/normal_depth.onnx \
+  --calibration-root /path/to/bxi_rknn_calibration \
+  --install
+```
+
+工具会在转换前校验输入数量与顺序、shape、`float32`、NaN/Inf 和最少样本数，
+然后强制重建 W8A8 缓存并原子安装到 ONNX 旁边。量化模型仍必须在 RK3588 上
+重新做后端延迟测试和真实输入/闭环动作验证；校准成功不等于控制策略精度自动
+合格。
+
 `example_walk.launch.py` 和硬件版本中给独立 MJLab 节点使用的模型路径是：
 
 ```text
