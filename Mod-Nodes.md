@@ -1,8 +1,8 @@
 # Mod 子节点声明与运行（`mod.yaml` 的 `nodes` 字段）
 
 本文说明 **BXI ROS 2 控制框架**中，一个 Mod 如何在自己的 `mod.yaml` 里声明、启动和
-管理辅助 ROS 2 节点。这里的“Mod 子节点”特指顶层 `nodes:` 字段中的节点，例如相机
-发布器、感知节点或通信桥接节点。
+管理辅助 ROS 2 节点和普通后台命令。这里的“Mod 子节点”特指顶层 `nodes:` 字段中的
+受管运行单元，例如相机发布器、感知节点、通信桥接程序或设备 SDK 服务。
 
 本文不是整个工作区的 ROS 2 节点清单，也不是 `states:` 状态清单，更不是 inference
 推理类清单。若你的 Mod 只有动作状态，不需要额外的 ROS 2 发布者或订阅者，可以完全
@@ -34,14 +34,17 @@ Mod 节点管理器根据 `lifecycle` 决定前者何时启动和停止。这一
 
 ## 支持的节点运行时
 
-Mod API 1.2 支持三种节点运行时，同时复用相同的生命周期、参数、重启和展示字段：
+Mod API 2.2 支持四种节点运行时，同时复用相同的生命周期、重启和展示字段：
 
 - `python`：Mod 内的 Python 工厂，返回一个 `rclpy.Node`。
 - `executable`：Mod 内随包分发的原生可执行文件，适用于 C++ ROS 2 节点。
 - `ros`：通过 ament index 查找已安装 ROS 2 包中的可执行文件，行为等价于
   `ros2 run`。
+- `command`：执行 Mod 内的普通脚本或命令，不追加 ROS 参数；支持独立解释器、环境
+  变量、工作目录、依赖顺序和分阶段关闭。
 
-使用 `executable` 或 `ros` 的 Mod 应声明当前公共 API 范围 `api: ">=2,<3"`。
+使用 `executable`、`ros` 或 `command` 的 Mod 应声明当前公共 API 范围
+`api: ">=2,<3"`。
 
 ## 公共格式
 
@@ -70,11 +73,12 @@ nodes:
     restart:
       max_attempts: 3
       delay: 1.0
+      non_retryable_exit_codes: [78]
 ```
 
 字段说明：
 
-- `runtime`：`python`、`executable` 或 `ros`。为兼容旧 Mod，省略时默认为
+- `runtime`：`python`、`executable`、`ros` 或 `command`。为兼容旧 Mod，省略时默认为
   `python`。
 - `entrypoint`：其格式由 `runtime` 决定，具体见下文。
 - `execution`：Python 节点支持 `in_process` 和 `process`；原生节点必须是
@@ -86,6 +90,13 @@ nodes:
 - `remappings`：ROS 名称重映射表。
 - `params`：节点参数。原生节点会收到自动生成的标准 ROS 2 参数文件。
 - `restart`：仅适用于进程节点，沿用现有退出监控和重启策略。
+  `non_retryable_exit_codes` 可声明确定性配置故障的退出码；命中后节点立即进入
+  `faulted`，不消耗重试次数。建议使用 sysexits 的 `EX_CONFIG=78` 表示配置错误，普通
+  运行时故障仍应使用其他非零退出码以保留自动恢复能力。
+- `depends_on`：依赖的节点名列表。框架按依赖拓扑顺序启动、逆序停止；局部名称会自动
+  加上当前 Mod ID。
+- `shutdown`：进程关闭策略，可设置初始信号、升级为 `SIGTERM` 的时间和最终
+  `SIGKILL` 时间。
 
 所有原生节点都会收到框架生成的唯一节点名。实际命令形如：
 
@@ -119,6 +130,70 @@ nodes:
 
 Python 工厂通过 `NodeBuildContext` 获得 `node_name`、`params`、`arguments`、
 `namespace` 和 `remappings`。Python 工厂负责在构造 `rclpy.Node` 时使用这些值。
+
+## 普通命令节点
+
+`command` 用于不实现 `rclpy.Node`、也不接受 `--ros-args` 的长期后台程序：
+
+```yaml
+nodes:
+  device_manager:
+    runtime: command
+    entrypoint: scripts/device_manager.py
+    interpreter: "${DEVICE_PYTHON:-python3}"
+    lifecycle: state
+    states: [teleop]
+    arguments: [--port, "${DEVICE_PORT:-5556}"]
+    cwd: .
+    environment:
+      PYTHONUNBUFFERED: "1"
+      LD_LIBRARY_PATH:
+        prepend:
+          - "${DEVICE_SDK_ROOT:-/opt/device}/lib"
+        existing_only: true
+    manifest:
+      label: 设备管理器
+    restart:
+      max_attempts: 3
+      delay: 2.0
+      non_retryable_exit_codes: [78]
+    shutdown:
+      signal: SIGINT
+      terminate_after: 3.0
+      kill_after: 5.0
+
+  protocol_bridge:
+    runtime: command
+    entrypoint: scripts/protocol_bridge.py
+    interpreter: "${DEVICE_PYTHON:-python3}"
+    lifecycle: state
+    states: [teleop]
+    depends_on: [device_manager]
+    manifest:
+      label: 协议桥
+```
+
+`entrypoint` 必须是 Mod 目录内的安全相对路径，不能包含 `..`，符号链接解析后也不能
+逃出 Mod。设置 `interpreter` 后脚本不要求可执行位；不设置时 `entrypoint` 自身必须
+可执行。`cwd` 同样只能指向 Mod 内已有目录，默认是 Mod 根目录。
+
+字符串支持只读环境展开：`$NAME`、`${NAME}` 和 `${NAME:-default}`。框架不会经过
+shell，因此不会执行命令替换、重定向或管道。子进程还会获得 `BXI_MOD_ROOT`，可在
+`arguments`、`interpreter` 和 `environment` 中引用。
+
+`environment` 的字符串值表示直接赋值；映射值支持：
+
+- `set`：先设置变量。
+- `unset`：从子进程环境删除变量；不能与 `set`、`prepend` 或 `append` 同时使用。
+- `prepend` / `append`：按 `separator` 拼接多个值；默认分隔符是平台路径分隔符。
+- `existing_only`：只保留当前文件系统上存在的 prepend/append 项，适合可选 SDK 路径。
+
+`command` 不接收 ROS 参数，因此不能声明非空 `params`、`namespace` 或 `remappings`。
+若程序本身需要 ROS 参数，应自行放入 `arguments`，或者改用其他三种运行时。
+
+`shutdown.signal` 可为 `SIGHUP`、`SIGINT`、`SIGQUIT`、`SIGTERM`，默认
+`SIGTERM`。到达 `terminate_after` 后框架发送 `SIGTERM`，到达 `kill_after` 后发送
+`SIGKILL`。所有信号都发往该命令独立的进程组，以便清理其子进程。
 
 ## Mod 内原生节点
 

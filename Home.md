@@ -8,7 +8,7 @@
 
 | 你的目标 | 从这里开始 | 接下来阅读 |
 | --- | --- | --- |
-| 新增姿态、轨迹或动作状态 | [用 Mod API 2.1 开发第一个动作](Hands-On-Custom-State) | [Mod 状态开发进阶指南](Mod-State-Development-Guide) |
+| 新增姿态、轨迹或动作状态 | [用 Mod API 2.2 开发第一个动作](Hands-On-Custom-State) | [Mod 状态开发进阶指南](Mod-State-Development-Guide) |
 | 接入 ONNX、NPZ 或感知策略 | [把模型动作封装成 Mod](Hands-On-Model-State) | [推理框架架构](Inference-Architecture) |
 | 接入自己的机器人消息、SDK 或硬件 | [机器人平台适配指南](Robot-Platform-Integration) | [Sim2Real](Hands-On-Sim2Real) |
 | 修改状态机、调度器或框架内部 | [架构总览](Architecture) | [框架底层运行原理](Framework-Internals) |
@@ -20,7 +20,7 @@
 
 ### 路线 A：开发一个动作 Mod
 
-1. [用 Mod API 2.1 开发第一个动作](Hands-On-Custom-State)：完成最小的
+1. [用 Mod API 2.2 开发第一个动作](Hands-On-Custom-State)：完成最小的
    `mod.yaml + state.py`。
 2. [Mod 状态开发进阶指南](Mod-State-Development-Guide)：选择 Pose、公式轨迹、模型
    或完整状态 API。

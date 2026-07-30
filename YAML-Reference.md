@@ -327,6 +327,7 @@ nodes:
     restart:
       max_attempts: 3
       delay: 1.0
+      non_retryable_exit_codes: [78]
 ```
 
 `entrypoint` 必须指向 Mod 目录中的 Python `module:function`。工厂接收公共 API `NodeBuildContext` 并返回 `rclpy.node.Node`：
@@ -348,10 +349,51 @@ def create_node(context: NodeBuildContext):
 - `manifest.label` 必须是非空字符串；`params` 原样传给 `NodeBuildContext`。
 - 节点级 `runtime_requirements` 可选；依赖缺失时节点状态为 `unavailable`，模块不会被导入，也不会进入重启循环，Mod 的 route、action、state 和其他节点仍可使用。
 - `restart` 控制独立进程异常退出后的有限重启，默认最多 `3` 次、间隔 `1.0` 秒。
+  `non_retryable_exit_codes` 是可选的 1–255 整数列表；命中时直接标记故障且不再重启。
+  它只应用于确定性配置错误，不应包含一般运行时崩溃使用的退出码。
+- `runtime` 支持 `python`（默认）、`executable`、`ros` 和 `command`。`command` 是不
+  自动追加 `--ros-args` 的普通 Mod 内命令，必须使用 `execution: process`。
+- `depends_on` 声明节点依赖；框架按依赖顺序启动并逆序关闭。局部名称自动限定到当前
+  Mod，未知依赖和依赖环会在加载阶段报错。
+- `shutdown` 可配置 `signal`、`terminate_after` 和 `kill_after`。默认先发
+  `SIGTERM`，3 秒后发 `SIGKILL`；也可配置成 `SIGINT → SIGTERM → SIGKILL`。
 
 节点状态发布在 `state_machine_info.nodes[]`，Mod 状态发布在 `state_machine_info.mods[]`。依赖缺失使用 `unavailable`；依赖满足但节点运行后异常退出使用 `faulted`。Mod 生命周期节点的普通启动异常仍会使框架启动失败并回滚；State 生命周期节点的普通启动异常会取消本次状态切换并保留当前状态。
 
 独立进程会依次使用当前 Mod 的 `vendor/python/<平台-Python ABI>`、`vendor/python/common` 和宿主 Python，并只把 `vendor/lib/<平台>` 加入动态库路径。`in_process` 也支持匹配平台的 vendor，但框架会显式警告：导入模块和原生符号属于整个控制进程，不能可靠卸载，并可能与其他 Mod 发生版本或符号冲突；需要原生依赖隔离时应优先使用 `execution: process`。
+
+普通命令节点还支持以下专用字段：
+
+```yaml
+nodes:
+  bridge:
+    runtime: command
+    entrypoint: scripts/bridge.py
+    interpreter: "${BRIDGE_PYTHON:-python3}"
+    lifecycle: state
+    states: [run]
+    arguments: [--port, "${BRIDGE_PORT:-5557}"]
+    cwd: .
+    environment:
+      PYTHONUNBUFFERED: "1"
+      LD_LIBRARY_PATH:
+        prepend: ["${SDK_ROOT:-/opt/sdk}/lib"]
+        existing_only: true
+    depends_on: [manager]
+    shutdown:
+      signal: SIGINT
+      terminate_after: 3.0
+      kill_after: 5.0
+    manifest:
+      label: 普通命令桥
+```
+
+`entrypoint` 和 `cwd` 只能位于 Mod 内。`interpreter`、`arguments` 和环境值支持
+`$NAME`、`${NAME}`、`${NAME:-default}`，但不会通过 shell 执行。框架注入
+`BXI_MOD_ROOT`。`environment` 的字符串形式是直接赋值；映射形式支持 `set`、
+`unset`、`prepend`、`append`、`separator` 和 `existing_only`。`unset: true` 会从
+子进程环境中删除该变量，且不能与赋值或拼接同时使用。`command` 不允许非空
+`params`、`namespace`、`remappings`。
 
 内置 `com.bxi.normal_depth` 使用 `execution: process`、`lifecycle: mod` 提供 Python RealSense 发布节点。它随 Mod 常驻，默认发布 `/camera/depth/image_raw`、`/camera/depth/image_64x36` 和 `/camera/depth/image_36x48`，并保留可选 color、双 IR 和 IMU 输出。
 

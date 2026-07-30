@@ -2,7 +2,7 @@
 
 - [文档首页](Home)
 - [专题教程索引](Hands-On-Series)
-- [用 Mod API 2.1 开发动作](Hands-On-Custom-State)
+- [用 Mod API 2.2 开发动作](Hands-On-Custom-State)
 - [调试与常见问题](Debugging)
 
 ## Mod 与状态开发
