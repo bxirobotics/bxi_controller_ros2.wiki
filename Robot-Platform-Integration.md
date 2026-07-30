@@ -248,7 +248,6 @@ class MyRobotAdapter(Node):
             command_defaults=MY_COMMAND_DEFAULTS,
             ros_node=self,
             platform=self,
-            logger=self.get_logger(),
             fatal_callback=self._on_control_fatal,
         )
 

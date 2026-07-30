@@ -107,8 +107,27 @@ src/bxi_example_py_elf3/config/elf3_state_machine.yaml
 | `graph.export.mermaid` | 否 | Mermaid 导出路径 |
 | `default_transition` | 否 | 未指定边的默认过渡 |
 | `transition_profiles` | 否 | 系统共享过渡 profile |
+| `logging` | 否 | Framework、Mod、State、Node 日志等级和子进程输出限制 |
 
 `states`、`remote_events` 和 `speed_profiles` 由 Mod 合成，不应写入此文件。
+
+### logging
+
+```yaml
+logging:
+  default_level: info
+  levels:
+    framework.scheduler: warning
+    mod.com.bxi.normal_depth: debug
+  subprocess:
+    max_line_bytes: 16384
+    max_lines_per_sec: 200
+```
+
+`levels` 按最长 scope 前缀匹配，可用等级为 `debug/info/warning/error/fatal`。
+常用 scope 为 `framework`、`mod.<mod-id>`、`mod.<mod-id>.state.<state>` 和
+`mod.<mod-id>.node.<node>`。子进程每行字节上限和每秒行数上限由
+`subprocess` 配置。详见[日志系统](Logging)。
 
 ### 内置过渡类型
 
@@ -132,7 +151,7 @@ Transition 是源状态与目标状态之间的切换策略，决定切换期间
 | `id` | 是 | 全局唯一、带命名空间的 Mod id |
 | `name` | 是 | 面向用户的非空 Mod 名称 |
 | `version` | 是 | 数字点版本，如 `1.0.0` |
-| `api` | 是 | 兼容的框架 Mod API 版本范围，如 `">=2,<3"` |
+| `api` | 是 | 兼容的框架 Mod API 版本范围，如 `">=3,<4"` |
 | `enable` | 是 | 是否启用此 Mod，必须是布尔值 |
 | `entrypoint` | 是 | 高级插件的 `module:function`；约定式加载显式写 `null` |
 | `visibility` | 是 | `public` 或发布工具识别的 `protected` |
@@ -156,7 +175,7 @@ schema: 1
 id: com.example.wave
 name: 挥手示例
 version: 1.0.0
-api: ">=2,<3"
+api: ">=3,<4"
 enable: true
 entrypoint: null
 visibility: public

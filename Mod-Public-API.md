@@ -4,8 +4,8 @@ Mod 的状态、Resource 和 Transition 集成代码应依赖
 `bxi_example_py_elf3.framework.mod_api`；策略实现还可以依赖公开的
 `bxi_example_py_elf3.framework.inference`。`framework.runtime` 是控制器内部实现，不保证跨版本兼容。
 
-当前 API 版本为 `2.1.0`。Mod 清单应声明 `api: ">=2,<3"`。2.x 直接采用动态 Robot
-Layout 和自然状态输出，不保留 1.x 的 `control_layout/current_q/pos_last` 兼容字段。
+当前 API 版本为 `3.0.0`。Mod 清单应声明 `api: ">=3,<4"`。3.0 直接使用状态
+`self.logger`，已删除 `ctx.get_logger()`；旧 Mod 必须迁移，框架不保留双轨日志入口。
 
 ## 最常用入口
 
@@ -51,7 +51,8 @@ from bxi_example_py_elf3.framework.mod_api import (
 | 输出与切换 | `set_motor_target()`、`resolve_motor_frame()`、`request_state()` |
 | 模型与安全 | `preheat_model()`、`is_orientation_unsafe()` |
 | 运行信息 | 生命周期参数 `dt`，以及上下文中的 `loop_count` |
-| 日志和 ROS | `get_logger()`、`ros_node` |
+| 日志 | 状态自身的 `self.logger` |
+| ROS 高级出口 | `ctx.ros_node` |
 
 关节状态统一从 `ctx.robot_joints.position/velocity` 读取；推理策略使用
 `ctx.inference_frame`，由策略契约自动选取关节。`on_bind()` 发生在首个机器人状态之前，
@@ -87,6 +88,16 @@ def on_bind(self, ctx):
     node = ctx.ros_node
     self.subscription = node.create_subscription(...)
 ```
+
+状态日志不能从 `ros_node` 取主节点 logger，统一使用：
+
+```python
+def on_enter(self, ctx):
+    self.logger.info("动作已启动")
+```
+
+框架在 `on_bind()` 之前注入 logger，名称自动包含 Mod ID 和 State ID。完整
+命名、等级配置和子进程输出规则见[日志系统](Logging)。
 
 在 `on_unbind()` 中销毁自己创建的 ROS 实体。
 

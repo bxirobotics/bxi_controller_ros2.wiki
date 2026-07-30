@@ -1,4 +1,4 @@
-# 手把手 1：用 Mod API 2.2 开发一个动作
+# 手把手 1：用 Mod API 3.0 开发一个动作
 
 本课创建 `com.example.sin_wave`，从基础走路状态进入正弦摆动，再按正常模式键返回。
 
@@ -112,7 +112,7 @@ schema: 1
 id: com.example.sin_wave
 name: 正弦摆动
 version: 1.0.0
-api: ">=2,<3"
+api: ">=3,<4"
 enable: true
 entrypoint: null
 visibility: public

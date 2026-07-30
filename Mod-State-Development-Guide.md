@@ -1,6 +1,6 @@
 # Mod 状态开发进阶指南
 
-本指南对应 **Mod API 2.2**，采用渐进式开发路线，从固定姿态状态逐步扩展到自定义输入 Driver。每一阶段都可以作为独立的最终实现。我们始终维护同一个状态：
+本指南对应 **Mod API 3.0**，采用渐进式开发路线，从固定姿态状态逐步扩展到自定义输入 Driver。每一阶段都可以作为独立的最终实现。我们始终维护同一个状态：
 
 ```text
 com.example.wave/wave
@@ -91,7 +91,7 @@ schema: 1
 id: com.example.wave
 name: 挥手示例
 version: 1.0.0
-api: ">=2,<3"
+api: ">=3,<4"
 enable: true
 entrypoint: null
 visibility: public

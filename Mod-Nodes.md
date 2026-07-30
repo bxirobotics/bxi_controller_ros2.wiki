@@ -34,7 +34,7 @@ Mod 节点管理器根据 `lifecycle` 决定前者何时启动和停止。这一
 
 ## 支持的节点运行时
 
-Mod API 2.2 支持四种节点运行时，同时复用相同的生命周期、重启和展示字段：
+Mod API 3.0 支持四种节点运行时，同时复用相同的生命周期、重启和展示字段：
 
 - `python`：Mod 内的 Python 工厂，返回一个 `rclpy.Node`。
 - `executable`：Mod 内随包分发的原生可执行文件，适用于 C++ ROS 2 节点。
@@ -44,7 +44,7 @@ Mod API 2.2 支持四种节点运行时，同时复用相同的生命周期、�
   变量、工作目录、依赖顺序和分阶段关闭。
 
 使用 `executable`、`ros` 或 `command` 的 Mod 应声明当前公共 API 范围
-`api: ">=2,<3"`。
+`api: ">=3,<4"`。
 
 ## 可选运行环境 profile
 
@@ -278,6 +278,17 @@ shell，因此不会执行命令替换、重定向或管道。子进程还会获
 `shutdown.signal` 可为 `SIGHUP`、`SIGINT`、`SIGQUIT`、`SIGTERM`，默认
 `SIGTERM`。到达 `terminate_after` 后框架发送 `SIGTERM`，到达 `kill_after` 后发送
 `SIGKILL`。所有信号都发往该命令独立的进程组，以便清理其子进程。
+
+独立进程的 stdout/stderr 由框架持续排空，并为每行添加来源：
+
+```text
+[mod=com.example.device node=device_manager stream=stdout] device ready
+[mod=com.example.device node=device_manager stream=stderr] connection lost
+```
+
+这同样覆盖 Python `print()`、C/C++ stdout、厂商 SDK 和 traceback。输出采集在独立
+线程运行；超长单行会分段，日志洪泛会丢弃超额行并输出汇总。详细配置见
+[日志系统](Logging)。
 
 ## Mod 内原生节点
 
