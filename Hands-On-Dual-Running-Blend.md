@@ -9,16 +9,13 @@ Transition 描述从状态机收到切换请求到目标状态正式进入之间
 ```python
 class SinWaveState(RobotControlState, EntryFrameProvider, RunningFrameProvider):
     def get_entry_frame(self, ctx):
-        last = ctx.last_motor_frame
-        return self._motor_frame(ctx, last.qpos, last.kp, last.kd)
+        return self._calculate_frame(ctx, 0.0)
 
     def sample_running_frame(self, ctx, dt, *, advance):
-        next_elapsed = self.elapsed + dt if advance else self.elapsed
-        qpos = self._calculate_qpos(ctx, next_elapsed)
+        frame = self._calculate_frame(ctx, self.elapsed)
         if advance:
-            self.elapsed = next_elapsed
-        last = ctx.last_motor_frame
-        return self._motor_frame(ctx, qpos, last.kp, last.kd)
+            self.elapsed += dt
+        return frame
 
     def on_update(self, ctx, dt):
         self._apply_frame(
@@ -39,12 +36,15 @@ transition_profiles:
     sample_from: true
     sample_to: true
     advance_from: true
-    advance_to: false
+    advance_to: true
 ```
 
 此共享 profile 位于系统 `elf3_state_machine.yaml`。
 
-推荐保持这组推进设置：来源状态在交接期间继续推进时间、动作历史和步态相位，目标状态则停在入口时间点。这样机器人不会在过渡期间冻结，目标也不会在正式进入前提前消费时间轴。过渡完成后，目标执行 `on_enter()`，随后才由正常控制循环开始推进。
+当前共享 profile 让来源和目标都在交接期间推进时间、动作历史和步态相位，以混合两端
+实时输出。目标状态必须保证过渡完成后的 `on_enter()` 不会把输出重置到不连续的旧帧。
+如果目标需要在正式进入时重置 history，应在该 route 覆盖 `advance_to: false`，并保证
+`advance=False` 采样完全无副作用。
 
 ## Mod route
 
@@ -53,7 +53,9 @@ routes:
   - from: com.bxi.basic_actions/normal
     event: activate
     to: sin_wave
-    transition: dual_running_blend
+    transition:
+      profile: dual_running_blend
+      advance_to: false
 
   - from: sin_wave
     event: com.bxi.basic_actions/normal
@@ -61,7 +63,12 @@ routes:
     transition:
       profile: dual_running_blend
       duration: 1.0
+      advance_to: false
 ```
+
+`SinWaveState.on_enter()` 会把 `elapsed` 重置为 `0`，所以上面两条 route 都覆盖
+`advance_to: false`。目标侧只预览入口时间点，Transition 完成后的第一帧不会因为时间轴
+重置而跳回。
 
 代码主动返回：
 
@@ -98,6 +105,8 @@ output     = from + (to - from) * alpha
 - 开启 `sample_from` 时源必须实现 `RunningFrameProvider`。
 - 开启 `sample_to` 时目标必须实现 `RunningFrameProvider`。
 - 目标始终需要 `EntryFrameProvider`。
-- 默认使用 `advance_from: true`、`advance_to: false`。双方都为 `false` 会冻结两端动态输出；目标设为 `true` 则可能在正式进入前推进历史，并在 `on_enter()` 重置时产生跳变。
+- 当前共享 profile 使用 `advance_from: true`、`advance_to: true`。若目标的
+  `on_enter()` 会重置 history 或时间轴，应对该 route 使用 `advance_to: false`，并检查
+  Transition 结束帧与目标第一帧连续。
 - 仅当来源动作已经结束、无法继续生成有效帧时，才使用 `sample_from: false`，让过渡从开始前最后一个电机帧混合。
 - 突跳时检查进入帧和目标进入后的首帧是否一致。

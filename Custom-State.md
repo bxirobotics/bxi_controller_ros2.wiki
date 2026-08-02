@@ -1,5 +1,9 @@
 # 自定义状态
 
+本页是 API 参考，不是第一篇入门教程。第一次开发动作请先完成
+[用 Mod API 4.0 开发一个动作](Hands-On-Custom-State)，遇到具体生命周期、工厂、参数或
+Transition 能力问题时再回到本页查阅。
+
 自定义状态必须由某个 Mod 提供。最小组成只有状态类和 `mod.yaml`；共享资源或注册高级扩展时再增加 `plugin.py`。完整渐进路线见 [Mod 状态开发进阶指南](Mod-State-Development-Guide)。
 
 ## 核心状态模型：RobotControlState
@@ -30,7 +34,7 @@ class HoldState(RobotControlState):
 | --- | --- | --- | --- |
 | `PoseState` | `target_position()`、增益策略 | 固定姿态的 MotorFrame、进入帧、运行帧和 `on_update()` | 保持姿态、零位、单一目标姿态 |
 | `ProceduralState` | `compute_frame(ctx, elapsed)`、增益策略 | 时间重置与累计、无副作用采样和 `on_update()` | 公式轨迹、插值、周期动作 |
-| `PolicyState` | 策略创建、进入位置、推理和必要的增益策略 | 惰性策略解析、重置、预热和 frame 输出 | 在线策略、带 history 的模型 |
+| `PolicyState` | Resource handle、进入位置、推理和必要的增益策略 | 资源依赖声明、handle 解析、重置、预热和 frame 输出 | 在线策略、带 history 的模型 |
 | `MotionReplayState` | 策略资源、`finish_state` 和结束配置 | 预热、暂停、完成检测、显式请求结束状态 | 固定模型动作回放 |
 
 例如，固定姿态可以用最薄的 `PoseState`：
@@ -40,7 +44,7 @@ schema: 1
 id: com.example.hold
 name: 保持姿态
 version: 1.0.0
-api: ">=3,<4"
+api: ">=4,<5"
 enable: true
 entrypoint: null
 visibility: public
@@ -109,7 +113,7 @@ schema: 1
 id: com.example.hold
 name: 保持姿态
 version: 1.0.0
-api: ">=3,<4"
+api: ">=4,<5"
 enable: true
 entrypoint: plugin:create_mod
 visibility: public
@@ -124,7 +128,9 @@ runtime_requirements:
   system: []
 
 events:
-  activate: {slot: btn_10, value: 8}
+  activate:
+    slot: btn_10
+    value: 11
 
 states:
   hold:
@@ -135,8 +141,12 @@ states:
       icon: pause
 
 routes:
-  - {from: com.bxi.basic_actions/normal, event: activate, to: hold}
-  - {from: hold, event: com.bxi.basic_actions/normal, to: com.bxi.basic_actions/normal}
+  - from: com.bxi.basic_actions/normal
+    event: activate
+    to: hold
+  - from: hold
+    event: com.bxi.basic_actions/normal
+    to: com.bxi.basic_actions/normal
 ```
 
 运行时完整状态名是 `com.example.hold/hold`。
@@ -185,12 +195,14 @@ states:
 ```
 
 ```python
-"hold": lambda state: HoldState(
-    state.name,
-    state.state_id,
-    gain_scale=state.float_param("gain_scale", 1.0),
-    allow_motion=state.bool_param("allow_motion", False),
-)
+state_factories = {
+    "hold": lambda state: HoldState(
+        state.name,
+        state.state_id,
+        gain_scale=state.float_param("gain_scale", 1.0),
+        allow_motion=state.bool_param("allow_motion", False),
+    )
+}
 ```
 
 支持 `int_param`、`float_param`、`string_param`、`bool_param` 和通用 `param`。未知参数会在构建时失败。
@@ -214,7 +226,7 @@ states:
 | `running_blend` 且 `sample_from: true` | 来源状态的 `RunningFrameProvider` |
 | `running_blend` 且 `sample_to: true` | 目标状态的 `RunningFrameProvider` |
 
-完整的因果链、命名解释和三种简写方式见 [深度感知行走 Mod 开发实录：第 9 步](Hands-On-Depth-Policy-State#第-9-步实现状态的控制生命周期)。
+完整的因果链和命名解释见 [深度感知行走 Mod 开发实录：Transition 能力](Hands-On-Depth-Policy-State#9-transition-能力)。
 
 需要进入帧的状态实现 `EntryFrameProvider`：
 
@@ -266,8 +278,9 @@ accepted = ctx.request_state(
 )
 ```
 
-`request_state()` 返回 `bool`。`True` 表示请求已被接受并已开始 Transition，或者带 `delay`
-的请求已进入等待队列；它不表示非瞬时 Transition 已经完成。`False` 表示目标状态当前
+`request_state()` 返回 `bool`。`True` 表示请求已被接受：它可能已经开始 Transition、进入
+`delay` 队列，或正在异步准备 `on_demand` Resource；它不表示非瞬时 Transition 已经完成。
+`False` 表示目标状态当前
 `is_available()` 为假，或目标 Mod 节点未能启动，框架没有开始切换。未知状态、错误
 Transition 等配置问题仍抛异常，不会用 `False` 隐藏。延迟请求在入队和延迟到期时各检查
 一次，避免等待期间依赖失效。

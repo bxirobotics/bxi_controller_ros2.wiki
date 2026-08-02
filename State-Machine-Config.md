@@ -36,7 +36,8 @@ transition_profiles:
   first_frame_switch:
     type: sequence
     steps:
-      - {type: hold, duration: 0.02}
+      - type: hold
+        duration: 0.02
       - type: entry_gain_ramp
         duration: 1.0
         kp_from: zero
@@ -49,19 +50,30 @@ transition_profiles:
     sample_from: true
     sample_to: true
     advance_from: true
-    advance_to: false
+    advance_to: true
 ```
 
-`running_blend` 的推荐推进语义是 `advance_from: true`、`advance_to: false`：来源状态在交接期间继续推进，避免动作冻结；目标保持入口时间点，等过渡完成并正式进入后再推进。两个状态会在同一控制周期内串行采样，不需要并行线程。只有来源动作已经结束、无法继续提供有效运行帧时，才应设置 `sample_from: false`，改用过渡开始前的最后电机帧。
+当前共享 profile 使用 `advance_from: true`、`advance_to: true`，在过渡期间让两端都提供
+实时动态输出。两个状态会在同一控制周期内串行采样，不需要并行线程。目标状态必须保证
+Transition 最后一帧与正式 `on_enter()` 后第一帧连续；若目标进入时会重置 history 或时间轴，
+应在该 route 覆盖 `advance_to: false`，让目标只做无副作用预览。只有来源动作已经结束、
+无法继续提供有效运行帧时，才设置 `sample_from: false`，改用过渡开始前的最后电机帧。
 
 `initial_state` 必须使用完整状态名。`mod_paths` 只追加搜索根；安装包内置 `mods/` 始终扫描。
+初始状态依赖的资源必须使用 `policy="startup"`，因为启动时没有可继续控制机器人的来源
+状态。普通目标状态可以使用 `on_demand`：请求后状态机发布 `preparing`，保持当前状态，
+资源就绪后再开始 Transition。
 
 ## Mod 事件
 
 ```yaml
 events:
-  activate: {slot: btn_10, value: 8}
-  toggle_pause: {slot: btn_9, value: 1}
+  activate:
+    slot: btn_10
+    value: 11
+  toggle_pause:
+    slot: btn_9
+    value: 1
 ```
 
 运行时名称分别为 `mod-id/activate` 和 `mod-id/toggle_pause`。`value` 省略时表示槽位任意变化；通常推荐明确 value。

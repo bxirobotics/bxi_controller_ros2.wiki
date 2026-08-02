@@ -4,7 +4,7 @@ Mod 的状态、Resource 和 Transition 集成代码应依赖
 `bxi_example_py_elf3.framework.mod_api`；策略实现还可以依赖公开的
 `bxi_example_py_elf3.framework.inference`。`framework.runtime` 是控制器内部实现，不保证跨版本兼容。
 
-当前 API 版本为 `3.0.0`。Mod 清单应声明 `api: ">=3,<4"`。3.0 直接使用状态
+当前 API 版本为 `4.0.0`。Mod 清单应声明 `api: ">=4,<5"`。状态统一使用
 `self.logger`，已删除 `ctx.get_logger()`；旧 Mod 必须迁移，框架不保留双轨日志入口。
 
 ## 最常用入口
@@ -22,6 +22,8 @@ from bxi_example_py_elf3.framework.mod_api import (
     PolicyState,
     ResourceHandle,
     ResourceKey,
+    ResourcePolicy,
+    ResourceStatus,
     RobotControlState,
 )
 ```
@@ -65,12 +67,25 @@ from bxi_example_py_elf3.framework.mod_api import (
 解析成完整 Robot Layout。需要最近完整命令时读取 `ctx.last_motor_frame`。
 
 `RobotControlState.is_available(ctx)` 是进入前的非阻塞健康检查，默认返回 `True`。状态机只有
-在目标可用时才准备 Transition。`request_state()` 返回请求是否被接受：`True` 表示已开始或
-已排队，不表示 Transition 已完成；`False` 表示目标当前不可用或目标 Mod 节点启动失败，
+在目标可用时才准备 Transition。`request_state()` 返回请求是否被接受：`True` 表示已开始、
+已排队或正在准备 Resource，不表示 Transition 已完成；`False` 表示目标当前不可用或目标 Mod 节点启动失败，
 且未开始切换。
 
 `request_state(..., force=True)` 可在明确的维护/诊断场景绕过 `is_available()`，默认关闭。
 它不绕过状态名、Transition、节点启动和状态生命周期错误，不应作为普通切换的默认选项。
+
+API 4 的状态可以通过构造函数声明进入前必须就绪的资源：
+
+```python
+class MotionState(RobotControlState):
+    def __init__(self, name, state_id, policy):
+        super().__init__(name, state_id, resources=(policy,))
+        self._policy_handle = policy
+```
+
+目标状态的资源尚未就绪时，`request_state()` 会异步请求资源并返回 `True`，状态机进入
+`preparing`，当前状态继续控制机器人。资源就绪后才调用目标状态的 `on_prepare()` 并创建
+Transition；加载失败则保留当前状态并记录失败原因。`force=True` 不会绕过资源准备。
 
 一个状态的关节命令来自多个生产者时，使用 `JointCommandComposer`。生产者可以是模型、
 话题快照、IK、轨迹或任何状态逻辑；Composer 只读取其长期复用的 `JointTargetView`，不参与
@@ -96,7 +111,7 @@ def on_enter(self, ctx):
     self.logger.info("动作已启动")
 ```
 
-框架在 `on_bind()` 之前注入 logger，名称自动包含 Mod ID 和 State ID。完整
+框架在 `on_bind()` 之前注入 logger，名称自动包含 Mod ID 和本地状态名。完整
 命名、等级配置和子进程输出规则见[日志系统](Logging)。
 
 在 `on_unbind()` 中销毁自己创建的 ROS 实体。
@@ -120,18 +135,23 @@ from bxi_example_py_elf3.framework.mod_api.transition import (
 
 `mod_api` 导入本身不会创建 ROS 节点、加载 ONNX Runtime 或扫描 Mod，因此可以单独用于 IDE 补全、静态检查和离线单元测试。
 
-## Resource 加载策略
+## Resource 准备策略
 
-资源注册支持代码侧加载策略：
+资源注册支持两种代码侧策略：
 
 ```python
-context.register_resource(POLICY, load_policy, loading="eager")
-context.register_resource(CLIP, load_clip, loading="lazy")
+context.register_resource(POLICY, load_policy, policy="startup")
+context.register_resource(CLIP, load_clip, policy="on_demand")
 ```
 
-`eager` 在所有 Mod 注册完成后、控制循环启动前创建资源；`lazy` 在首次
-`ResourceHandle.get()` 时创建。默认值是 `lazy`，未知值会在 Mod 加载时直接
-报错。策略属于资源工厂的运行语义，因此不写入 `mod.yaml`。
+`startup` 在所有 Mod 注册完成后、控制循环启动前由资源工作线程准备；它是默认值，
+适合初始状态或启动时必须验证的模型。`on_demand` 在第一次请求需要它的状态时异步准备，
+适合不常进入且加载开销较大的动作。
+
+`ResourceHandle.get()` 只读取已经 `ready` 的实例，不会发起加载，也不会阻塞控制线程。
+需要自行观察资源时可读取 `handle.status`、`handle.error`，或调用非阻塞的
+`handle.request()`；普通状态优先通过 `resources=(handle,)` 让状态机管理准备流程。
+策略属于资源工厂的运行语义，因此不写入 `mod.yaml`。
 
 ## 相关文档
 

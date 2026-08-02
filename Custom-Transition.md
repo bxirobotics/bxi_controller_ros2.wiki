@@ -73,12 +73,17 @@ from .pose_hold import PoseHoldTransition
 
 def create_mod(ctx):
     return ModDefinition(
-        state_factories={...},
+        state_factories={
+            "hold": build_hold_state,
+        },
         transition_plugins={
             PoseHoldTransition.type_name: PoseHoldTransition,
         },
     )
 ```
+
+`build_hold_state` 是该 Mod 原有的状态工厂。若已有 `create_mod()`，把
+`transition_plugins` 合并到原返回值，不要定义第二个同名入口。
 
 加载器会校验字典键与 `type_name` 一致、类型名全局唯一，并在启动失败或 Runtime 关闭时清理当前 Mod 的动态类型。仅导入 Transition 类不会注册；必须把它显式加入当前 Mod 的 `transition_plugins`。
 

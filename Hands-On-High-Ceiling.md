@@ -31,12 +31,13 @@ schema: 1
 id: com.customer.motion_pack
 name: 客户动作包
 version: 1.2.0
-api: ">=3,<4"
+api: ">=4,<5"
 enable: true
 entrypoint: plugin:create_mod
 visibility: public
 requires:
-  - {id: com.bxi.basic_actions, version: ">=1,<2"}
+  - id: com.bxi.basic_actions
+    version: ">=1,<2"
 conflicts: []
 python_exports: []
 runtime_requirements:
@@ -45,9 +46,15 @@ runtime_requirements:
   system: []
 
 events:
-  customer_walk: {slot: btn_10, value: 8}
-  customer_gesture: {slot: btn_10, value: 9}
-  toggle_pause: {slot: btn_9, value: 1}
+  customer_walk:
+    slot: btn_10
+    value: 11
+  customer_gesture:
+    slot: btn_10
+    value: 12
+  toggle_pause:
+    slot: btn_9
+    value: 1
 
 speed_profiles:
   customer_walk:
@@ -61,7 +68,8 @@ transition_profiles:
   safe_entry:
     type: sequence
     steps:
-      - {type: hold, duration: 0.02}
+      - type: hold
+        duration: 0.02
       - type: entry_gain_ramp
         duration: 0.8
         kp_from: zero
@@ -69,7 +77,10 @@ transition_profiles:
 
 states:
   customer_walk:
-    manifest: {label: 客户步态, priority: 100, group: Customer}
+    manifest:
+      label: 客户步态
+      priority: 100
+      group: Customer
     speed_profile: customer_walk
   customer_gesture:
     manifest:
@@ -80,15 +91,36 @@ states:
       confirm_message: 请确保周围安全
 
 routes:
-  - {from: com.bxi.basic_actions/normal, event: customer_walk, to: customer_walk, transition: safe_entry}
-  - {from: com.bxi.basic_actions/normal, event: customer_gesture, to: customer_gesture, transition: safe_entry}
-  - {from: customer_walk, event: com.bxi.basic_actions/normal, to: com.bxi.basic_actions/normal, transition: dual_running_blend}
-  - {from: customer_gesture, event: com.bxi.basic_actions/normal, to: com.bxi.basic_actions/normal, transition: dual_running_blend}
-  - {from: customer_gesture, event: com.bxi.basic_actions/zero_torque, to: com.bxi.basic_actions/zero_torque}
+  - from: com.bxi.basic_actions/normal
+    event: customer_walk
+    to: customer_walk
+    transition: safe_entry
+  - from: com.bxi.basic_actions/normal
+    event: customer_gesture
+    to: customer_gesture
+    transition: safe_entry
+  - from: customer_walk
+    event: com.bxi.basic_actions/normal
+    to: com.bxi.basic_actions/normal
+    transition: dual_running_blend
+  - from: customer_gesture
+    event: com.bxi.basic_actions/normal
+    to: com.bxi.basic_actions/normal
+    transition: dual_running_blend
+  - from: customer_gesture
+    event: com.bxi.basic_actions/zero_torque
+    to: com.bxi.basic_actions/zero_torque
 
 actions:
-  - {from: customer_gesture, event: toggle_pause, action: toggle_pause, manifest: {label: 暂停/继续}}
+  - from: customer_gesture
+    event: toggle_pause
+    action: toggle_pause
+    manifest:
+      label: 暂停/继续
 ```
+
+`btn_10=11/12` 是客户扩展值，不在默认遥控器绑定中。部署这个动作包时需增加相应 output，
+并把槽位/值冲突检查作为整机配置校验的一部分。
 
 这里把 route 和 Transition 分开规划：route 决定事件触发后的目标状态，Transition 负责切换期间的电机帧。模型之间的 `qpos/kp/kd` 可能不连续，所以进入时逐步建立目标控制力，返回行走时混合两边的运行输出，避免直接换帧产生突跳。
 
@@ -132,7 +164,7 @@ visibility: protected
 
 1. Mod id、资源 key、过渡 type 全局唯一。
 2. 跨 Mod route 均有依赖。
-3. index 使用团队预留区间；自动重分配只作兜底。
+3. 普通状态只写 `priority`；确需固定 `index` 时保证全局唯一，重复值会阻止启动。
 4. 输入输出槽位已与遥控器配置对齐。
 5. 所有状态能力满足实际 transition profile。
 6. 仿真、启动失败清理、重启恢复和公开树都已验证。

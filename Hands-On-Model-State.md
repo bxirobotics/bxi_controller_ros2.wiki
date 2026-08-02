@@ -135,7 +135,7 @@ def _load(context: ResourceLoadContext):
 
 
 def create_mod(context: ModLoadContext) -> ModDefinition:
-    context.register_resource(POLICY, _load, loading="lazy")
+    context.register_resource(POLICY, _load, policy="on_demand")
     policy = context.resource(POLICY)
     return ModDefinition(
         state_factories={
@@ -146,9 +146,10 @@ def create_mod(context: ModLoadContext) -> ModDefinition:
     )
 ```
 
-这里选择 `lazy`，所以加载 Mod 不会创建推理器；状态首次访问 handle 时才加载
-文件。如果模型初始化时间可能超过控制周期，改为 `loading="eager"`，框架会在
-控制循环启动前完成加载，失败则直接终止启动。
+这里选择 `on_demand`，所以加载 Mod 不会创建推理器。第一次请求进入 `motion` 时，
+`MotionReplayState` 声明的资源依赖会让状态机异步准备模型；当前状态继续控制机器人，
+模型就绪后才开始 Transition。若希望启动时完成加载和失败检查，改为
+`policy="startup"`。`handle.get()` 本身不会触发加载或阻塞等待。
 
 ## 5. 清单
 
@@ -157,12 +158,13 @@ schema: 1
 id: com.example.motion
 name: 模型动作
 version: 1.0.0
-api: ">=3,<4"
+api: ">=4,<5"
 enable: true
 entrypoint: plugin:create_mod
 visibility: public
 requires:
-  - {id: com.bxi.basic_actions, version: ">=1,<2"}
+  - id: com.bxi.basic_actions
+    version: ">=1,<2"
 conflicts: []
 python_exports: []
 runtime_requirements:
@@ -171,8 +173,12 @@ runtime_requirements:
   system: []
 
 events:
-  activate: {slot: btn_10, value: 8}
-  toggle_pause: {slot: btn_9, value: 1}
+  activate:
+    slot: btn_10
+    value: 11
+  toggle_pause:
+    slot: btn_9
+    value: 1
 
 states:
   motion:
@@ -185,23 +191,40 @@ states:
       confirm_message: 请确保周围安全
 
 routes:
-  - {from: com.bxi.basic_actions/normal, event: activate, to: motion, transition: soft_switch}
-  - {from: motion, event: com.bxi.basic_actions/normal, to: com.bxi.basic_actions/normal, transition: dual_running_blend}
-  - {from: motion, event: com.bxi.basic_actions/zero_torque, to: com.bxi.basic_actions/zero_torque}
+  - from: com.bxi.basic_actions/normal
+    event: activate
+    to: motion
+    transition: soft_switch
+  - from: motion
+    event: com.bxi.basic_actions/normal
+    to: com.bxi.basic_actions/normal
+    transition: dual_running_blend
+  - from: motion
+    event: com.bxi.basic_actions/zero_torque
+    to: com.bxi.basic_actions/zero_torque
 
 actions:
-  - {from: motion, event: toggle_pause, action: toggle_pause, manifest: {label: 暂停/继续}}
+  - from: motion
+    event: toggle_pause
+    action: toggle_pause
+    manifest:
+      label: 暂停/继续
 ```
+
+这里的 `btn_10=11` 是客户扩展值，不在默认遥控器绑定中。实际使用时应按
+[绑定按键并接入 Mod 路由](Hands-On-Controller-Binding)的同样方法增加 output，并先确认
+所有已启用 Mod 没有从同一来源状态占用该槽位和值。
 
 Transition 是两个状态之间的临时控制过程：状态图已经决定要从哪里切到哪里，Transition 再决定切换期间怎样生成 `qpos/kp/kd`。模型第一帧和当前电机帧可能差异很大，因此通常需要保持、增益渐变或双状态混合，避免直接换帧造成突跳。上例进入前使用短暂保持，返回 normal 时混合动作模型与行走模型的运行帧。
 
 ## 6. 调试顺序
 
-1. 先离线加载 Mod，确认资源仍是未加载状态。
-2. 仿真进入动作，确认 `on_prepare()` 预热成功。
-3. 检查第一帧、结束帧和 `end_frame_trim`。
-4. 用乱序具名状态和带额外关节的状态验证模型输入仍按声明布局排列。
-5. 检查安全退出与 normal 返回。
-6. 最后再进入真机低增益验证。
+1. 先离线加载 Mod，确认资源状态是 `unloaded`。
+2. 仿真请求动作，确认状态信息短暂进入 `preparing`，随后开始 Transition。
+3. 确认 `on_prepare()` 只在资源就绪后执行，并完成模型预热。
+4. 检查第一帧、结束帧和 `end_frame_trim`。
+5. 用乱序具名状态和带额外关节的状态验证模型输入仍按声明布局排列。
+6. 检查安全退出与 normal 返回。
+7. 最后再进入真机低增益验证。
 
 下一课：[绑定按键](Hands-On-Controller-Binding)。

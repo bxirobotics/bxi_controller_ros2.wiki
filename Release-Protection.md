@@ -9,7 +9,7 @@ schema: 1
 id: com.example.dangerous_action
 name: 高风险动作
 version: 1.0.0
-api: ">=3,<4"
+api: ">=4,<5"
 enable: true
 entrypoint: plugin:create_mod
 visibility: protected

@@ -22,12 +22,13 @@ schema: 1
 id: com.example.wave
 name: 挥手示例
 version: 1.0.0
-api: ">=3,<4"
+api: ">=4,<5"
 enable: true
 entrypoint: null
 visibility: public
 requires:
-  - {id: com.bxi.basic_actions, version: ">=1,<2"}
+  - id: com.bxi.basic_actions
+    version: ">=1,<2"
 conflicts: []
 python_exports: []
 runtime_requirements:
@@ -36,7 +37,9 @@ runtime_requirements:
   system: []
 
 events:
-  activate: {slot: btn_10, value: 8}
+  activate:
+    slot: btn_10
+    value: 11
 
 states:
   wave:
@@ -137,17 +140,19 @@ states:
 工厂：
 
 ```python
-"wave": lambda state: WaveState(
-    state.name,
-    state.state_id,
-    amplitude=state.float_param("amplitude", 0.3),
-    loop=state.bool_param("loop", False),
-)
+state_factories = {
+    "wave": lambda state: WaveState(
+        state.name,
+        state.state_id,
+        amplitude=state.float_param("amplitude", 0.3),
+        loop=state.bool_param("loop", False),
+    )
+}
 ```
 
 还可使用 `int_param()`、`string_param()` 和 `param()`。工厂返回后框架会调用 `finish()`；未消费或类型错误的参数会阻止加载。
 
-## 资源加载策略
+## 资源准备策略
 
 资源键必须是全局命名：
 
@@ -162,7 +167,7 @@ def _load_policy(context: ResourceLoadContext) -> WavePolicy:
 
 
 def create_mod(context: ModLoadContext) -> ModDefinition:
-    context.register_resource(POLICY, _load_policy, loading="eager")
+    context.register_resource(POLICY, _load_policy, policy="startup")
     policy = context.resource(POLICY)
     return ModDefinition(
         state_factories={
@@ -171,12 +176,13 @@ def create_mod(context: ModLoadContext) -> ModDefinition:
     )
 ```
 
-`register_resource(..., loading="lazy")` 在第一次 `handle.get()` 时调用加载函数；
-`loading="eager"` 在所有 Mod 完成资源注册后、控制循环启动前预加载。
-`loading` 默认是 `lazy`，内置 Mod 会显式填写。两种方式都会缓存实例，
-`context.resource()` 始终只返回 handle。`context.asset()` 只允许访问当前
-Mod 的 `assets/` 内存在的文件。预加载失败会直接阻止框架启动，不会把模型
-初始化延迟带进实时控制循环。
+`policy="startup"` 在所有 Mod 完成注册后、控制循环启动前准备资源，也是默认策略；
+`policy="on_demand"` 在第一次请求需要它的状态时由后台工作线程异步准备。
+两种方式都会缓存实例，`context.resource()` 始终只返回 handle。
+`ResourceHandle.get()` 只读取 `ready` 实例，不负责触发加载或等待。
+`context.asset()` 只允许访问当前 Mod 的 `assets/` 内存在的文件。状态应通过
+`super().__init__(..., resources=(policy,))` 声明依赖，让状态机在进入前等待资源。
+`startup` 准备失败会阻止框架启动，`on_demand` 失败则保留当前状态并拒绝该次切换。
 
 共享资源可以由一个无状态 Mod 提供，使用方通过 `requires` 依赖它。
 
@@ -209,11 +215,11 @@ Mod 的 `assets/` 内存在的文件。预加载失败会直接阻止框架启�
 
 ## 依赖和版本
 
-框架公开独立的 Mod API 版本，当前为 `1.1.0`。每个 Mod 用 `api`
+框架公开独立的 Mod API 版本，当前为 `4.0.0`。每个 Mod 用 `api`
 声明可兼容的框架 API 范围：
 
 ```yaml
-api: ">=3,<4"
+api: ">=4,<5"
 ```
 
 `requires` 支持字符串和带版本约束的对象：

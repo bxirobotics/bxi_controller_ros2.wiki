@@ -35,7 +35,10 @@ ros2 topic echo /motion_commands
 ros2 topic echo /simulation/state_machine_info
 ```
 
-硬件前缀时将 `simulation/` 换成 `hardware/`。状态信息 JSON 包含 current、pending、active transition、事件和图快照；action 的显示信息位于 `graph.actions[]`，Mod 的 `loaded/unavailable/disabled` 状态位于 `mods[]`，Mod 节点的 `running/stopped/restarting/faulted/unavailable` 状态位于 `nodes[]`。
+硬件前缀时将 `simulation/` 换成 `hardware/`。状态信息 JSON 包含 current、pending、
+preparing、active transition、事件和图快照；action 的显示信息位于 `graph.actions[]`，
+Mod 的 `loaded/unavailable/disabled` 状态位于 `mods[]`，Mod 节点的
+`running/stopped/restarting/faulted/unavailable` 状态位于 `nodes[]`。
 
 ## Mod 没有被发现
 
@@ -43,7 +46,7 @@ ros2 topic echo /simulation/state_machine_info
 - 安装后的 `share/bxi_example_py_elf3/mods/` 是否包含文件。
 - 12 个描述头字段是否全部显式填写，`runtime_requirements` 是否包含 `python/ros/system`，`schema` 是否为 `1`，`api` 是否与当前框架兼容，name、id 和版本是否合法。
 - 是否出现重复 id。
-- 日志是否打印 `Mod <id>@<version>: <root>`。
+- 日志是否以 Mod logger 打印 `loaded v<version>: <root>`。
 
 ## Mod 加载失败
 
@@ -64,7 +67,9 @@ ros2 topic echo /simulation/state_machine_info
 
 - 资产必须在当前 Mod 的 `assets/`。
 - `context.asset()` 路径应写 `assets/file.onnx`。
-- `loading="lazy"` 的模型在首次 `ResourceHandle.get()` 时加载；`loading="eager"` 的模型在控制循环启动前加载。
+- `policy="startup"` 的资源在控制循环启动前准备；失败会阻止启动。
+- `policy="on_demand"` 的资源在第一次请求目标状态时异步准备；状态信息会显示 `preparing`。
+- 状态必须通过 `resources=(handle,)` 声明依赖；`ResourceHandle.get()` 不会触发加载或阻塞等待。
 - 在 `on_prepare()` 预热，不要在插件 import 时创建推理 Session。
 - 替换模型后需要重启控制节点；启动失败时查看具体资源加载异常。
 
@@ -73,7 +78,7 @@ ros2 topic echo /simulation/state_machine_info
 1. `/motion_commands` 的槽位和值是否与 `mod.yaml events` 一致。
 2. 当前完整状态名是否存在对应 route。
 3. 跨 Mod名称是否含 `/` 且依赖存在。
-4. 是否正在等待 `delay` 或处于活动过渡。
+4. 是否正在等待 `delay`、资源 `preparing` 或处于活动过渡。
 5. 同一状态是否存在可同时触发的输入；加载器会提前拒绝。
 
 ## priority 与 index
@@ -114,7 +119,8 @@ python3 tools/sanitize_release.py --out /tmp/public_release --self-check
 
 ## 离线加载检查
 
-模型是惰性的，因此可以只验证 Mod 和状态图：
+下面的检查会加载所有 `startup` 资源，但不会请求 `on_demand` 资源，可用于验证 Mod、
+启动资源和状态图：
 
 ```python
 from pathlib import Path
@@ -129,36 +135,33 @@ print(sorted(runtime.state_factories))
 runtime.close()
 ```
 
-当前默认树应发现 5 个 Mod 和 15 个状态。
+当前默认树应发现 7 个 Mod 和 17 个状态。
 
-## RealSense 内置节点反复重启
+## 深度相机没有数据
 
-`com.bxi.normal_depth` 的相机节点运行在独立 Python 子进程中。检查 `state_machine_info.nodes[]` 中的 `status/restart_attempts/error`，并确认：
+`com.bxi.normal_depth` 不再内置 RealSense 节点。真机相机由独立
+`bxi_depth_camera` 包管理，硬件示例 launch 默认包含其 `cameras.launch.py`。
 
-- `python3 -c "import pyrealsense2"` 能成功执行。
-- RealSense 设备可见，配置支持 `480×270@60 Hz` 的 Z16 深度流。
-- 没有另一个进程占用同一序列号的设备。
-- `mod.yaml` 中的 `serial`、stream 尺寸和帧率与硬件能力一致。
-
-节点异常退出后默认最多重启 3 次；达到上限后状态变为 `faulted`。color、IR 和 IMU 默认关闭，需要时在 `nodes.realsense_depth_publisher.params` 中启用。
-
-如果节点一开始就是 `unavailable`，说明依赖检查没有通过，此时不会启动或重启子进程。`com.bxi.normal_depth` 自带的 `pyrealsense2` 位于 Linux x86_64 + CPython 3.10 隔离目录；匹配平台优先使用它，ARM64 等其他平台会明确忽略并回退目标机安装。没有插入相机但依赖均存在时，节点会实际启动后失败，因此状态最终是 `faulted`，而不是 `unavailable`。
-
-确认实际加载位置：
+先检查节点和标准话题：
 
 ```bash
-PYTHONNOUSERSITE=1 \
-PYTHONPATH=install/share/bxi_example_py_elf3/mods/com.bxi.normal_depth/vendor/python/linux-x86_64-cpython-310 \
-python3 -S -c 'from pyrealsense2 import pyrealsense2 as p; print(p.__file__)'
+ros2 node list
+ros2 topic list | grep body_depth_camera
+ros2 topic hz /hardware/body_depth_camera/depth/image_rect_raw
+ros2 topic echo /hardware/body_depth_camera/depth/camera_info --once
 ```
 
-在 x86_64 + CPython 3.10 上，路径应位于对应隔离目录。ARM64 上则用实际启动解释器确认宿主包：
+仿真把 `hardware` 换成 `simulation`。继续确认：
 
-```bash
-python3 -c 'import sys, pyrealsense2 as rs; print(sys.executable, rs.__file__)'
-```
+- `cameras.body_depth_camera.serial_no` 是否与实际设备对应；单相机回退只适合确实只连接一台设备的情况。
+- 深度图和 `CameraInfo` 是否同时存在，且属于相同分辨率 profile。
+- 图像编码是否为 `16UC1`、`mono16` 或 `32FC1`。
+- `mod.yaml` 中 `camera_name`、显式 `topic/camera_info_topic` 是否互相一致。
+- 日志是否出现 `waiting for CameraInfo`、非法内参、错误 shape 或深度超时。
 
-启动日志若出现 `ignored bundled Python module ... for incompatible targets`，表示跨架构 vendor 已被安全忽略；这条警告本身不是故障。匹配平台目录存在但 import 失败会直接变为 `unavailable`，应修复或完整替换该目录，不能修改文件名绕过 ABI。
+状态不可进入时查看 `/hardware/state_machine_info`：相机数据不新鲜会让
+`is_available()` 返回 `False`；模型资源仍在准备时会出现 `preparing`。两者不是同一个
+问题，前者检查 ROS 数据，后者检查 Resource 状态和加载错误。
 
 ## root 运行后普通用户无法重新构建
 

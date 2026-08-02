@@ -1,7 +1,7 @@
 # 推理框架与具名关节架构
 
 推理框架的目标是让策略类只保留“如何组织观测、如何解码动作”这两类代码，同时统一
-后端选择、关节映射、历史帧、预热、性能监控和资源释放。配置使用 Python 类，不使用
+后端选择、关节映射、历史帧、预热和资源释放。配置使用 Python 类，不使用
 YAML 描述模型或关节契约。
 
 ## 目录边界
@@ -16,7 +16,6 @@ bxi_example_py_elf3/
       history.py               # 无逐帧申请的历史环形缓冲
       model.py                 # 可扩展 ModelArtifact / ModelSpec
       runtime.py               # 后端注册、选择和回退
-      monitor.py               # 可选耗时统计
       backends/                # ONNX Runtime / OpenVINO / RKNN
     joints/                    # Layout、JointParameterSet、默认值和命令解析器
     platform/                  # 机器人接入边界和关节 I/O 编码器
@@ -25,11 +24,12 @@ bxi_example_py_elf3/
     normal.py
     amp.py
     beyondmimic.py
-    depth.py
+  mods/com.bxi.normal_depth/
+    depth.py                   # 深度行走 Mod 私有策略
 ```
 
-`framework/` 不导入任何 ELF3 策略或关节表；`policies/` 可以依赖通用框架和项目的
-`policies/joints.py`。完整机器人布局由平台首个合法的具名状态快照建立，不由策略关节表
+`framework/` 不导入任何 ELF3 策略或关节表；`policies/` 和各 Mod 私有策略可以依赖通用框架
+及项目的 `policies/joints.py`。完整机器人布局由平台首个合法的具名状态快照建立，不由策略关节表
 决定。迁移到另一台机器人时，可以整体复用 `framework/`，再提供目标机器人的平台适配器、
 策略、缺失关节默认目标和 Mod。
 

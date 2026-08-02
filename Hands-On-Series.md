@@ -2,13 +2,13 @@
 
 本页是教程目录，不要求按编号全部阅读。第一次使用请先完成基础路径，再根据任务选择专题。
 
-> **推荐起点：** [用 Mod API 3.0 开发第一个动作](Hands-On-Custom-State)
+> **推荐起点：** [用 Mod API 4.0 开发第一个动作](Hands-On-Custom-State)
 
 ## 基础路径
 
 | 顺序 | 教程 | 目标 |
 | --- | --- | --- |
-| 1 | [用 Mod API 3.0 开发第一个动作](Hands-On-Custom-State) | 建立、校验并加载两文件 Mod，使用具名关节和长期缓冲 |
+| 1 | [用 Mod API 4.0 开发第一个动作](Hands-On-Custom-State) | 建立、校验并加载两文件 Mod，使用具名关节和长期缓冲 |
 | 2 | [Mod 状态开发进阶指南](Mod-State-Development-Guide) | 理解核心状态基类及其便捷封装和高级扩展点 |
 | 3 | [绑定按键并接入 Mod 路由](Hands-On-Controller-Binding) | 用键盘、手柄或 CRSF 触发状态 |
 

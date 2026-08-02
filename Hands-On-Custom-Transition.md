@@ -81,12 +81,17 @@ class PoseGainBlendTransition(SingleClassTransition):
 ```python
 from bxi_example_py_elf3.framework.mod_api import ModDefinition
 from .pose_gain_blend import PoseGainBlendTransition
+from .state import SinWaveState
 
 
 def create_mod(ctx):
+    def build_sin_wave(state):
+        params = state.dataclass_params(SinWaveState.Params)
+        return SinWaveState(state.name, state.state_id, params)
+
     return ModDefinition(
         state_factories={
-            # 保留这个 Mod 原有的状态工厂
+            "sin_wave": build_sin_wave,
         },
         transition_plugins={
             PoseGainBlendTransition.type_name: PoseGainBlendTransition,
@@ -95,6 +100,23 @@ def create_mod(ctx):
 ```
 
 注册关系属于当前 Mod，不存在“导入模块时修改全局注册表”的隐式副作用。遗漏 `transition_plugins` 会在加载配置时得到 `unknown transition type`，不会悄悄依赖导入顺序。
+
+清单入口同时从约定加载改为显式插件，并删除原来的 `factory` 行：
+
+```yaml
+entrypoint: plugin:create_mod
+
+states:
+  sin_wave:
+    label: 正弦摆动
+    priority: 100
+    group: Customer
+    icon: waves
+    params:
+      joint: l_knee_y_joint
+      amplitude: 0.25
+      frequency: 0.5
+```
 
 ## 3. 目标状态提供进入帧
 

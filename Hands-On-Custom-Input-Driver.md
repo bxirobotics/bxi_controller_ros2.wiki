@@ -38,11 +38,22 @@ sources:
     loss_timeout_ms: 500
     cooldown_ms: 1000
     signals:
-      udp.vx: {from: udp.vx, timeout_ms: 500, failsafe: 0.0}
-      udp.vy: {from: udp.vy, timeout_ms: 500, failsafe: 0.0}
-      udp.yaw: {from: udp.yaw, timeout_ms: 500, failsafe: 0.0}
-      udp.a: {from: udp.a}
-      udp.mode: {from: udp.mode}
+      udp.vx:
+        from: udp.vx
+        timeout_ms: 500
+        failsafe: 0.0
+      udp.vy:
+        from: udp.vy
+        timeout_ms: 500
+        failsafe: 0.0
+      udp.yaw:
+        from: udp.yaw
+        timeout_ms: 500
+        failsafe: 0.0
+      udp.a:
+        from: udp.a
+      udp.mode:
+        from: udp.mode
 ```
 
 这里的两个超时不要混淆：
@@ -58,23 +69,27 @@ UDP 每包包含完整遥控状态时，通常只需要 `loss_timeout_ms`；`tim
 controls:
   udp.move.vx:
     type: analog
-    inputs: [{source: udp.vx}]
+    inputs:
+      - source: udp.vx
     alpha: 0.05
 
   udp.move.vy:
     type: analog
-    inputs: [{source: udp.vy}]
+    inputs:
+      - source: udp.vy
     alpha: 0.05
 
   udp.move.yaw:
     type: analog
-    inputs: [{source: udp.yaw}]
+    inputs:
+      - source: udp.yaw
     alpha: 0.05
 
   udp.button.a:
     type: bool
     threshold: 0.5
-    inputs: [{source: udp.a}]
+    inputs:
+      - source: udp.a
 ```
 
 由于候选设备严格独占，也可以直接把 source 写进已有 `move.vx` 的 `sources` 列表；只会有当前活动设备在更新其 raw signal。

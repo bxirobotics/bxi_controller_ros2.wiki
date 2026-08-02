@@ -1,6 +1,9 @@
 # Mod 状态开发进阶指南
 
-本指南对应 **Mod API 3.0**，采用渐进式开发路线，从固定姿态状态逐步扩展到自定义输入 Driver。每一阶段都可以作为独立的最终实现。我们始终维护同一个状态：
+本指南对应 **Mod API 4.0**，采用渐进式开发路线，从固定姿态状态逐步扩展到自定义输入 Driver。每一阶段都可以作为独立的最终实现。我们始终维护同一个状态：
+
+本页面向已经完成第一课的开发者。不要按顺序把所有便捷类叠加到一个状态中；先根据
+“如何选择阅读终点”找到需求对应的章节，只实现一种清晰的状态方案。
 
 ```text
 com.example.wave/wave
@@ -16,7 +19,7 @@ com.example.wave/wave
 RobotControlState                         核心生命周期与完整控制能力
 ├─ PoseState                              固定目标姿态封装
 ├─ ProceduralState                        带 elapsed 的轨迹封装
-├─ PolicyState                            策略创建、预热和推理封装
+├─ PolicyState                            Resource 解析、预热和推理封装
 └─ MotionReplayState                      固定动作回放封装
 ```
 
@@ -91,12 +94,13 @@ schema: 1
 id: com.example.wave
 name: 挥手示例
 version: 1.0.0
-api: ">=3,<4"
+api: ">=4,<5"
 enable: true
 entrypoint: null
 visibility: public
 requires:
-  - {id: com.bxi.basic_actions, version: ">=1,<2"}
+  - id: com.bxi.basic_actions
+    version: ">=1,<2"
 conflicts: []
 python_exports: []
 runtime_requirements:
@@ -105,7 +109,9 @@ runtime_requirements:
   system: []
 
 events:
-  activate: {slot: btn_10, value: 8}
+  activate:
+    slot: btn_10
+    value: 11
 
 states:
   wave:
@@ -294,11 +300,13 @@ class WaveState(ProceduralState[WaveParams]):
 
 停在本级：客户只需通过 YAML 调动作，不需要替换算法。
 
-## 4A. PolicyState：先抽象推理生命周期
+## 4A. PolicyState：把推理对象放入 Resource
 
-新概念：策略的创建、预热、重置、进入姿态、推理和增益被分开。先用一个纯 Python 策略理解接口，不急着引入模型文件。
+API 4 的 `PolicyState` 不再在状态中调用 `create_policy()`。策略必须由 Resource 创建，
+状态构造时接收 `ResourceHandle`；这样模型初始化不会落入控制线程，状态机也能在切换前
+等待资源就绪。下面仍用纯 Python 策略解释接口。
 
-替换 `state.py`：
+`state.py`：
 
 ```python
 from dataclasses import dataclass
@@ -307,6 +315,7 @@ import numpy as np
 
 from bxi_example_py_elf3.framework.inference import PolicyOutput
 from bxi_example_py_elf3.framework.mod_api import (
+    JointLayout,
     JointTargetBuffer,
     PolicyState,
 )
@@ -320,21 +329,21 @@ class WaveParams:
 
 
 class WavePolicy:
-    def __init__(self, params, layout):
+    def __init__(self, params: WaveParams):
         self.params = params
         self.elapsed = 0.0
-        self.joint_index = layout.index(params.joint)
+        layout = JointLayout.create((params.joint,), label="wave policy")
         self.target = JointTargetBuffer(layout)
         self.output = PolicyOutput(self.target.view)
-        self.base = np.empty(layout.dof_num, dtype=np.float32)
+        self.base = np.empty(1, dtype=np.float32)
 
     def reset(self, base):
         self.elapsed = 0.0
         np.copyto(self.base, base)
 
-    def infer(self, dt, advance):
+    def infer(self, dt, *, advance):
         np.copyto(self.target.position, self.base)
-        self.target.position[self.joint_index] += self.params.amplitude * math.sin(
+        self.target.position[0] += self.params.amplitude * math.sin(
             2.0 * math.pi * self.params.frequency * self.elapsed
         )
         if advance:
@@ -343,27 +352,64 @@ class WavePolicy:
 
 
 class WaveState(PolicyState[WavePolicy]):
-    Params = WaveParams
+    def __init__(self, name, state_id, policy, params):
+        super().__init__(name, state_id, policy)
+        self.params = params
+
+    def _robot_joint_index(self, ctx):
+        return ctx.robot_layout.index(self.params.joint)
 
     def gains(self, ctx):
-        return ctx.last_motor_frame.kp, ctx.last_motor_frame.kd
-
-    def create_policy(self, ctx):
-        return WavePolicy(self.params, ctx.robot_layout)
+        index = self._robot_joint_index(ctx)
+        return (
+            ctx.last_motor_frame.kp[index : index + 1],
+            ctx.last_motor_frame.kd[index : index + 1],
+        )
 
     def reset_policy(self, ctx, policy):
-        policy.reset(ctx.last_motor_frame.qpos)
+        index = self._robot_joint_index(ctx)
+        policy.reset(ctx.last_motor_frame.qpos[index : index + 1])
 
     def policy_entry_position(self, ctx, policy):
         return policy.base
 
     def infer_position(self, ctx, policy, dt, *, advance):
-        return policy.infer(dt, advance)
+        return policy.infer(dt, advance=advance)
 ```
 
-`PolicyState` 会惰性调用 `create_policy()`；策略用长期 `JointTargetBuffer` 声明自己的输出布局，状态据此构造自然 `MotorFrame`。策略提供框架标准的 `step()` 时可使用节点预热器，并保证 `advance=False` 传给策略。特殊模型可覆盖 `preheat_policy()`。以后把 `WavePolicy` 换成框架的后端无关推理 Policy 时，状态图无需变化。
+新增 `plugin.py`，在状态工厂读取强类型参数，并为该状态注册一个按需资源：
 
-保持不变：`mod.yaml`，包括 dataclass 参数。
+```python
+from bxi_example_py_elf3.framework.mod_api import (
+    ModDefinition,
+    ResourceKey,
+)
+
+from .state import WaveParams, WavePolicy, WaveState
+
+
+def create_mod(context):
+    def build_state(state):
+        params = state.dataclass_params(WaveParams)
+        key = ResourceKey[WavePolicy](f"{state.name}/policy")
+        context.register_resource(
+            key,
+            lambda _resource: WavePolicy(params),
+            policy="on_demand",
+        )
+        return WaveState(
+            state.name,
+            state.state_id,
+            context.resource(key),
+            params,
+        )
+
+    return ModDefinition(state_factories={"wave": build_state})
+```
+
+同时把清单改为 `entrypoint: plugin:create_mod`，并删除 `states.wave.factory`。第一次请求
+进入状态时，状态机异步准备 `WavePolicy`；资源 `ready` 后，`PolicyState.on_prepare()`
+才会解析、重置和预热策略。`advance=False` 仍必须保证不推进策略时间。
 
 停在本级：实时模型有自己的 observation/action 逻辑，或存在 recurrent state，但不属于固定动作回放。
 
@@ -530,7 +576,11 @@ from dataclasses import dataclass
 import math
 import numpy as np
 
-from bxi_example_py_elf3.framework.mod_api import ProceduralState
+from bxi_example_py_elf3.framework.mod_api import (
+    EntryFrameProvider,
+    RobotControlState,
+    RunningFrameProvider,
+)
 
 
 @dataclass(frozen=True)
@@ -542,11 +592,12 @@ class WaveProfile:
     frequency: float
 
 
-class WaveState(ProceduralState):
+class WaveState(RobotControlState, EntryFrameProvider, RunningFrameProvider):
     def __init__(self, name, state_id, profile):
-        super().__init__(name, state_id)
+        super().__init__(name, state_id, resources=(profile,))
         self._profile_handle = profile
         self._profile = None
+        self.elapsed = 0.0
         self._shoulder_index = None
         self._elbow_index = None
         self._base_position = None
@@ -563,19 +614,40 @@ class WaveState(ProceduralState):
             self._layout = layout
         np.copyto(self._base_position, ctx.last_motor_frame.qpos)
 
-    def gains(self, ctx):
-        return ctx.last_motor_frame.kp, ctx.last_motor_frame.kd
+    def on_enter(self, ctx):
+        self.elapsed = 0.0
 
-    def compute_frame(self, ctx, elapsed):
+    def _calculate_frame(self, ctx, elapsed):
         profile = self._profile
         if profile is None:
             raise RuntimeError("wave resource has not been prepared")
-        frame = self.frame(ctx, self._base_position)
+        last = ctx.last_motor_frame
+        frame = self._motor_frame(
+            ctx,
+            self._base_position,
+            last.kp,
+            last.kd,
+        )
         frame.qpos[self._shoulder_index] += profile.shoulder_offset
         frame.qpos[self._elbow_index] += profile.amplitude * math.sin(
             2.0 * math.pi * profile.frequency * elapsed
         )
         return frame
+
+    def get_entry_frame(self, ctx):
+        return self._calculate_frame(ctx, 0.0)
+
+    def sample_running_frame(self, ctx, dt, *, advance):
+        frame = self._calculate_frame(ctx, self.elapsed)
+        if advance:
+            self.elapsed += dt
+        return frame
+
+    def on_update(self, ctx, dt):
+        self._apply_frame(
+            ctx,
+            self.sample_running_frame(ctx, dt, advance=True),
+        )
 ```
 
 `plugin.py` 完整内容：
@@ -607,8 +679,8 @@ def create_mod(context):
             frequency=float(raw["frequency"]),
         )
 
-    context.register_resource(PROFILE, load_profile, loading="lazy")
-    profile = context.resource(PROFILE)  # 只是 handle；lazy 时此处不会读文件
+    context.register_resource(PROFILE, load_profile, policy="on_demand")
+    profile = context.resource(PROFILE)  # 这里只取得 handle
     return ModDefinition(
         state_factories={
             "wave": lambda state: WaveState(
@@ -620,7 +692,12 @@ def create_mod(context):
     )
 ```
 
-`state.py` 中让状态接收 `ResourceHandle`，并在 `on_prepare()` 解析资源和具名关节。这样 lazy 资源不会在 import 或构造阶段加载，控制周期也不会反复调用 `get()` 或查询名称。模型策略可直接把 `ResourceHandle[Policy]` 交给 `PolicyState` 或 `MotionReplayState`。
+`state.py` 中让状态接收 `ResourceHandle`，并通过
+`RobotControlState(..., resources=(profile,))` 声明进入依赖。第一次请求状态时，状态机
+异步准备 `on_demand` 资源；资源就绪后才调用 `on_prepare()`，所以此处的 `get()` 不会
+阻塞。控制周期也不会反复调用 `get()` 或查询名称。模型策略可直接把
+`ResourceHandle[Policy]` 交给 `PolicyState` 或 `MotionReplayState`，这两个便捷类会自动
+声明资源依赖。
 
 `mod.yaml` 改两处：
 
@@ -634,7 +711,7 @@ states:
     priority: 100
 ```
 
-其他字段全部不变。这个例子用 YAML 是为了能直接运行；换成 ONNX 时，只需让 loader 返回推理器。资源只能通过 `resource.asset("assets/...")` 访问本 Mod 的 `assets/`。资源对象有 `close()` 时，节点关闭会自动调用。加载较慢且切换时必须立即可用的模型应把注册参数改为 `loading="eager"`；框架会在控制循环启动前完成加载。
+其他字段全部不变。这个例子用 YAML 是为了能直接运行；换成 ONNX 时，只需让 loader 返回推理器。资源只能通过 `resource.asset("assets/...")` 访问本 Mod 的 `assets/`。资源对象有 `close()` 时，节点关闭会自动调用。启动时就必须可用的模型应把注册参数改为 `policy="startup"`；框架会在控制循环启动前完成准备并检查失败。
 
 停在本级：多个状态共享模型，或对象需要惰性初始化、缓存和可靠释放。
 
@@ -709,10 +786,17 @@ from .pose_gain_blend import PoseGainBlend
 
 
 return ModDefinition(
-    state_factories={...},
-    transition_plugins={PoseGainBlend.type_name: PoseGainBlend},
+    state_factories={
+        "wave": build_wave_state,
+    },
+    transition_plugins={
+        PoseGainBlend.type_name: PoseGainBlend,
+    },
 )
 ```
+
+`build_wave_state` 表示上一节已经使用的状态工厂；这里只新增
+`transition_plugins`，不要另写第二个 `create_mod()`。
 
 在 `mod.yaml` 增加 profile，并只替换 route 的 transition：
 
@@ -805,7 +889,7 @@ def on_unbind(self, ctx):
   -> sources
   -> controls
   -> outputs
-  -> MotionCommands.btn_10=8
+  -> MotionCommands.btn_10=11
   -> com.example.wave/activate
   -> 原来的 route 和 wave 状态
 ```
@@ -817,7 +901,7 @@ def on_unbind(self, ctx):
 3. `start()/stop()` 成对管理线程、fd/socket；`is_ready()` 只在收到完整安全初始帧后为真。
 4. 用 `set_signal("udp.wave", 0.0/1.0)` 发布 raw signal。
 5. 在 driver registry 注册 `type: udp`，并加入 CMake 源文件。
-6. 在遥控器 YAML 的 `sources` 声明设备，再由 `controls/outputs` 映射回原来的 `btn_10=8`。
+6. 在遥控器 YAML 的 `sources` 声明设备，再由 `controls/outputs` 映射回原来的 `btn_10=11`。
 
 最小 YAML 连接段：
 
@@ -831,17 +915,21 @@ sources:
     ready_timeout_ms: 1000
     loss_timeout_ms: 500
     signals:
-      udp.wave: {from: udp.wave, timeout_ms: 500, failsafe: 0.0}
+      udp.wave:
+        from: udp.wave
+        timeout_ms: 500
+        failsafe: 0.0
 
 controls:
   udp.wave_event:
     type: bool
     threshold: 0.5
-    inputs: [{source: udp.wave}]
+    inputs:
+      - source: udp.wave
 
 outputs:
   edge:
-    - output: btn_10=8
+    - output: btn_10=11
       when:
         any:
           - [udp.wave_event]

@@ -45,7 +45,8 @@ sources:
     loss_timeout_ms: 300
     cooldown_ms: 1000
     signals:
-      gamepad.left_y: {from: js.axis.3}
+      gamepad.left_y:
+        from: js.axis.3
 ```
 
 内置 `type` 包含 `joystick`、`keyboard` 和 `crsf`。自定义类型需注册输入驱动工厂。
@@ -81,14 +82,16 @@ outputs:
   analog:
     vx: move.vx
   edge:
-    - output: btn_10=8
+    - output: btn_10=11
       when:
         any:
-          - [keyboard.wave_event]
-          - [gamepad.a_event]
+          - - keyboard.wave_event
+          - - gamepad.a_event
 ```
 
 `conflict_policy` 可为 `first_wins`、`last_wins` 或 `error`。`publish_on_change` 控制是否仅在消息变化时发布。`analog` 连续写值，`level` 保持条件结果，`edge` 只在进入条件时产生脉冲；最终字段写入 `MotionCommands`。
+示例值 `11` 是客户扩展示意，不是默认绑定；实际使用前需与所有已启用 Mod 的事件一起
+检查，避免同一来源状态下出现相同槽位和值的多个目标。
 
 ## 2. 状态机系统 YAML
 
@@ -108,8 +111,12 @@ src/bxi_example_py_elf3/config/elf3_state_machine.yaml
 | `default_transition` | 否 | 未指定边的默认过渡 |
 | `transition_profiles` | 否 | 系统共享过渡 profile |
 | `logging` | 否 | Framework、Mod、State、Node 日志等级和子进程输出限制 |
+| `control_runtime` | 否 | 控制周期、计算预算、维护频率、绑核和实时优先级 |
 
 `states`、`remote_events` 和 `speed_profiles` 由 Mod 合成，不应写入此文件。
+
+`control_runtime` 的完整字段和实时权限要求见[框架控制调度](Control-Scheduler)。这里的
+周期配置是所有平台适配器共享的运行时设置，不应复制进单个 Mod。
 
 ### logging
 
@@ -151,7 +158,7 @@ Transition 是源状态与目标状态之间的切换策略，决定切换期间
 | `id` | 是 | 全局唯一、带命名空间的 Mod id |
 | `name` | 是 | 面向用户的非空 Mod 名称 |
 | `version` | 是 | 数字点版本，如 `1.0.0` |
-| `api` | 是 | 兼容的框架 Mod API 版本范围，如 `">=3,<4"` |
+| `api` | 是 | 兼容的框架 Mod API 版本范围，如 `">=4,<5"` |
 | `enable` | 是 | 是否启用此 Mod，必须是布尔值 |
 | `entrypoint` | 是 | 高级插件的 `module:function`；约定式加载显式写 `null` |
 | `visibility` | 是 | `public` 或发布工具识别的 `protected` |
@@ -175,7 +182,7 @@ schema: 1
 id: com.example.wave
 name: 挥手示例
 version: 1.0.0
-api: ">=3,<4"
+api: ">=4,<5"
 enable: true
 entrypoint: null
 visibility: public
@@ -199,7 +206,7 @@ requires:
 
 `api` 和 `requires[].version` 使用相同的逗号分隔约束语法，支持
 `==`、`!=`、`>=`、`<=`、`>` 和 `<`。当前框架公开的 Mod API
-版本是 `1.1.0`；加载器会在导入任何 Mod 代码前检查兼容性。
+版本是 `4.0.0`；加载器会在导入任何 Mod 代码前检查兼容性。
 
 ### conflicts
 
@@ -255,9 +262,10 @@ mods/com.example.camera/
 
 普通非 symlink 安装会保留 `vendor/` 内的相对符号链接，避免同一版本化动态库因 `libname.so`、SONAME 和完整版本名被展开成多份二进制。vendor bundle 应附带许可证、来源版本和目标 Python ABI/CPU 架构说明；`com.bxi.normal_depth/vendor/README.md` 是完整示例。
 
-资源的加载策略不属于 YAML。插件注册资源时使用
-`context.register_resource(..., loading="eager")` 或 `loading="lazy"`；这样资源
-工厂与加载策略保持在同一处代码中。
+资源准备策略不属于 YAML。插件注册资源时使用
+`context.register_resource(..., policy="startup")` 或 `policy="on_demand"`；这样资源
+工厂与准备策略保持在同一处代码中。默认是 `startup`。使用 `on_demand` 的状态必须把
+对应 handle 放入 `RobotControlState(..., resources=(handle,))`，由状态机在切换前异步准备。
 
 ### runtime_profiles
 
@@ -301,8 +309,11 @@ runtime_profiles:
 
 ```yaml
 events:
-  activate: {slot: btn_10, value: 8}
-  any_change: {slot: btn_9}
+  activate:
+    slot: btn_10
+    value: 11
+  any_change:
+    slot: btn_9
 ```
 
 `slot` 必须是合法标识符，`value` 若存在必须是整数。事件必须至少被一条 route 或 action 使用。
@@ -341,7 +352,9 @@ routes:
   - from: wave
     event: stop
     to: com.bxi.basic_actions/zero_torque
-    transition: {profile: safe_exit, duration: 0.5}
+    transition:
+      profile: safe_exit
+      duration: 0.5
     delay: 0.2
 ```
 
@@ -366,24 +379,24 @@ actions:
 
 ```yaml
 nodes:
-  depth_camera:
-    entrypoint: camera_node:create_node
+  detector:
+    entrypoint: detector_node:create_node
     execution: process
     scheduling:
       cpu_affinity: shared
     lifecycle: state
-    states: [normal_depth]
+    states:
+      - avoidance
     manifest:
-      label: 深度相机发布器
+      label: 障碍物检测器
     runtime_requirements:
       python:
-        - import: pyrealsense2
+        - import: onnxruntime
       ros:
         - package: sensor_msgs
-      system:
-        - library: realsense2
+      system: []
     params:
-      output_topic: /camera/depth/image_36x48
+      output_topic: /perception/obstacles
     restart:
       max_attempts: 3
       delay: 1.0
@@ -397,7 +410,7 @@ from bxi_example_py_elf3.framework.mod_api import NodeBuildContext
 
 
 def create_node(context: NodeBuildContext):
-    return DepthCameraNode(
+    return DetectorNode(
         context.node_name,
         output_topic=str(context.params["output_topic"]),
     )
@@ -459,7 +472,11 @@ nodes:
 子进程环境中删除该变量，且不能与赋值或拼接同时使用。`command` 不允许非空
 `params`、`namespace`、`remappings`。
 
-内置 `com.bxi.normal_depth` 使用 `execution: process`、`lifecycle: mod` 提供 Python RealSense 发布节点。它随 Mod 常驻，默认发布 `/camera/depth/image_raw`、`/camera/depth/image_64x36` 和 `/camera/depth/image_36x48`，并保留可选 color、双 IR 和 IMU 输出。
+`nodes` 适合由 Mod 自己拥有生命周期的感知、通信或设备辅助进程。当前
+`com.bxi.normal_depth` 不再通过该字段启动 RealSense；真机相机由独立
+`bxi_depth_camera` 包管理，深度状态订阅标准的
+`/<simulation|hardware>/body_depth_camera/depth/image_rect_raw` 和
+`camera_info`。
 
 ### speed_profiles
 

@@ -42,7 +42,7 @@ elf3_state_machine.yaml（系统配置）
   -> 发现 mod.yaml
   -> 校验依赖并排序
   -> 加载 entrypoint
-  -> 注册 eager/lazy 资源、状态工厂和 Python 节点
+  -> 注册 startup/on-demand 资源、状态工厂和 Python 节点
   -> 合成 states/events/routes/actions/nodes/profiles
   -> 构建 RobotStateMachine
   -> 按 Mod/State 生命周期管理节点
@@ -67,6 +67,8 @@ src/bxi_example_py_elf3/
     com.bxi.back_flip/
     com.bxi.forward_flip/
     com.bxi.ballet/
+    com.bxi.normal_depth/
+      depth.py                       # 深度行走 Mod 私有策略
   bxi_example_py_elf3/
     framework/                       # 与 ELF3 部署代码分离的可移植运控框架
       inference/                     # 后端、历史帧、策略契约和推理运行时
@@ -80,7 +82,6 @@ src/bxi_example_py_elf3/
       normal.py
       amp.py
       beyondmimic.py
-      depth.py
     bxi_example_demo.py             # ELF3 ROS 适配层及平台默认目标
     bxi_example_mjlab.py            # 原 MJLab 示例入口
 ```
@@ -92,7 +93,7 @@ src/bxi_example_py_elf3/
 | `RobotControlRuntime` | 持有控制调度器、Framework、维护线程和平台适配边界 |
 | `RobotControlFramework` | 接收 `RobotObservation/events`，推进状态机并返回 `MotorFrame` |
 | `ModRuntime` | 保存合成配置、状态工厂、资源管理器、已加载 Mod 和动态模块 |
-| `ResourceManager` | 注册、按 eager/lazy 策略创建、缓存和关闭资源 |
+| `ResourceManager` | 注册、异步准备、缓存、报告状态并关闭资源 |
 | `StateBuildContext` | 为状态工厂提供名称、稳定 state id 和强类型参数读取 |
 | `RobotStateMachine` | 处理事件、延迟、过渡、状态生命周期和图导出 |
 | `RemoteEventAdapter` | 把 `MotionCommands` 槽位变化转成 Mod 事件 |

@@ -2,6 +2,41 @@
 
 本页总结 `0f90a49c539e0efcec0d6fbc481f634890742c78` 之后影响使用方的主要变化。
 
+## 从 Mod API 3 迁移到 API 4
+
+当前框架公开 `MOD_API_VERSION = "4.0.0"`，清单必须改为：
+
+```yaml
+api: ">=4,<5"
+```
+
+API 4 把模型加载从控制生命周期中移到异步 Resource 准备流程：
+
+| API 3 | API 4 |
+| --- | --- |
+| `loading="eager"` | `policy="startup"` |
+| `loading="lazy"` | `policy="on_demand"` |
+| `handle.get()` 首次调用时同步加载 | `handle.get()` 只读取已经 `ready` 的实例 |
+| 状态在 `on_prepare()` 才发现模型未加载 | 状态构造时用 `resources=(handle,)` 声明依赖 |
+| `PolicyState.create_policy()` | Resource factory 创建策略，构造函数接收 handle |
+
+自定义核心状态应这样声明资源：
+
+```python
+class MotionState(RobotControlState):
+    def __init__(self, name, state_id, policy):
+        super().__init__(name, state_id, resources=(policy,))
+        self._policy_handle = policy
+```
+
+`PolicyState` 和 `MotionReplayState` 在接收 handle 后会自动声明依赖。请求一个使用
+`on_demand` 资源的状态时，状态机会保持当前状态、异步准备资源，并在
+`state_machine_info.preparing` 中发布进度；就绪后才调用目标状态的 `on_prepare()`。
+
+`ctx.preheat_model()` 的速度参数现在统一为 `command=...`，不再接受
+`with_cmd_vel` 或 `cmd_vel`。运行时显示 logger 也缩短为 `fw.*` 和 `<mod-id>.*`，但
+`logging.levels` 配置仍使用逻辑 scope `framework.*` 与 `mod.*`。
+
 ## 已删除的入口
 
 以下旧入口不再存在：

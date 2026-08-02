@@ -12,14 +12,23 @@ requires:
     version: ">=1,<2"
 
 events:
-  activate: {slot: btn_10, value: 8}
+  activate:
+    slot: btn_10
+    value: 11
 
 states:
-  custom: {manifest: {label: 自定义, priority: 100}}
+  custom:
+    manifest:
+      label: 自定义
+      priority: 100
 
 routes:
-  - {from: com.bxi.basic_actions/normal, event: activate, to: custom}
-  - {from: custom, event: com.bxi.basic_actions/normal, to: com.bxi.basic_actions/normal}
+  - from: com.bxi.basic_actions/normal
+    event: activate
+    to: custom
+  - from: custom
+    event: com.bxi.basic_actions/normal
+    to: com.bxi.basic_actions/normal
 ```
 
 ## 同一事件支持多种设备
@@ -28,10 +37,12 @@ routes:
 
 ```yaml
 events:
-  activate: {slot: btn_10, value: 8}
+  activate:
+    slot: btn_10
+    value: 11
 ```
 
-遥控器 YAML 可让键盘、手柄和 CRSF 的不同 control 都输出 `btn_10=8`。状态 Mod 无需知道输入设备。
+遥控器 YAML 可让键盘、手柄和 CRSF 的不同 control 都输出 `btn_10=11`。状态 Mod 无需知道输入设备。示例值 `11` 不是默认绑定；部署前应在整棵 Mod 树中确认槽位和值唯一，再增加对应 output。
 
 ## 延迟切换
 
@@ -49,9 +60,15 @@ routes:
 
 ```yaml
 events:
-  toggle_pause: {slot: btn_9, value: 1}
+  toggle_pause:
+    slot: btn_9
+    value: 1
 actions:
-  - {from: custom, event: toggle_pause, action: toggle_pause, manifest: {label: 暂停/继续}}
+  - from: custom
+    event: toggle_pause
+    action: toggle_pause
+    manifest:
+      label: 暂停/继续
 ```
 
 状态的 `on_action()` 返回 true 表示已处理。
@@ -73,7 +90,8 @@ transition_profiles:
   safe_entry:
     type: sequence
     steps:
-      - {type: hold, duration: 0.02}
+      - type: hold
+        duration: 0.02
       - type: entry_gain_ramp
         duration: 0.8
         kp_from: zero
@@ -91,7 +109,7 @@ schema: 1
 id: com.example.shared_policy
 name: 共享策略资源
 version: 1.0.0
-api: ">=3,<4"
+api: ">=4,<5"
 enable: true
 entrypoint: plugin:create_mod
 visibility: public
@@ -137,7 +155,9 @@ visibility: protected
 
 ## index 规划
 
-团队仍应为不同产品预留区间，但加载器可容忍意外冲突：首次声明者保留，后续冲突状态自动向后寻找空位。把警告当成需要整理清单的信号，而不是长期依赖动态排序。
+普通状态使用 `manifest.priority` 排序，由框架生成唯一 index。只有外部协议确实要求固定
+位置时才显式声明 `manifest.index`，并在整棵状态树中保证唯一；两个显式 index 重复会
+直接阻止启动，不会自动向后重排。
 
 ## 工程检查清单
 

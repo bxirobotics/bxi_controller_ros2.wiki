@@ -18,23 +18,26 @@
 | 运行时实现 | `bxi_example_py_elf3/framework/runtime/mod_nodes.py` 中的 `ModNodeManager` |
 | 管理范围 | 节点创建、按状态启停、独立进程、参数、重映射、异常重启和关闭 |
 
-一个真实例子是 `mods/com.bxi.normal_depth/mod.yaml`：
+例如，一个带独立感知进程的客户 Mod 可以组织为：
 
 ```text
-com.bxi.normal_depth Mod
-├── nodes.depth_camera_publisher     # 发布深度图像的辅助 ROS 2 节点
-│   └── auto_depth_node:create_node
-└── states.normal_depth              # 消费深度图像并计算机器人动作的控制状态
+com.example.perception Mod
+├── nodes.detector                    # 发布感知结果的辅助 ROS 2 节点
+│   └── detector_node:create_node
+└── states.avoidance                  # 消费感知结果的控制状态
 ```
 
-两者职责不同：`depth_camera_publisher` 负责产生 ROS 图像，`normal_depth` 是控制状态；
+两者职责不同：`detector` 负责产生 ROS 消息，`avoidance` 是控制状态；
 Mod 节点管理器根据 `lifecycle` 决定前者何时启动和停止。这一页讲的是上图的 `nodes`
 分支。关于 `states` 请阅读[自定义状态](Custom-State)，关于完整 Mod 结构请阅读
 [Mod 系统](Mod-System)。
 
+当前 `com.bxi.normal_depth` 不再内置相机节点。真机相机由独立
+`bxi_depth_camera` 包管理，MuJoCo 负责仿真图像；深度状态只订阅标准 ROS 话题。
+
 ## 支持的节点运行时
 
-Mod API 3.0 支持四种节点运行时，同时复用相同的生命周期、重启和展示字段：
+Mod API 4.0 支持四种节点运行时，同时复用相同的生命周期、重启和展示字段：
 
 - `python`：Mod 内的 Python 工厂，返回一个 `rclpy.Node`。
 - `executable`：Mod 内随包分发的原生可执行文件，适用于 C++ ROS 2 节点。
@@ -44,7 +47,7 @@ Mod API 3.0 支持四种节点运行时，同时复用相同的生命周期、�
   变量、工作目录、依赖顺序和分阶段关闭。
 
 使用 `executable`、`ros` 或 `command` 的 Mod 应声明当前公共 API 范围
-`api: ">=3,<4"`。
+`api: ">=4,<5"`。
 
 ## 可选运行环境 profile
 
@@ -282,8 +285,8 @@ shell，因此不会执行命令替换、重定向或管道。子进程还会获
 独立进程的 stdout/stderr 由框架持续排空，并为每行添加来源：
 
 ```text
-[mod=com.example.device node=device_manager stream=stdout] device ready
-[mod=com.example.device node=device_manager stream=stderr] connection lost
+[com.example.device/device_manager:out] device ready
+[com.example.device/device_manager:err] connection lost
 ```
 
 这同样覆盖 Python `print()`、C/C++ stdout、厂商 SDK 和 traceback。输出采集在独立

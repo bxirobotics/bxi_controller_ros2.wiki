@@ -66,7 +66,8 @@ semantic source 由 raw source 产生
 例如：
 
 ```yaml
-gamepad.left_y: {from: js.axis.3}
+gamepad.left_y:
+  from: js.axis.3
 ```
 
 表示：
@@ -108,11 +109,16 @@ sources:
     loss_timeout_ms: 300
     cooldown_ms: 1000
     signals:
-      gamepad.left_y: {from: js.axis.3}
-      gamepad.left_x: {from: js.axis.0}
-      gamepad.yaw: {from: js.axis.6}
-      gamepad.a: {from: js.button.0}
-      gamepad.b: {from: js.button.1}
+      gamepad.left_y:
+        from: js.axis.3
+      gamepad.left_x:
+        from: js.axis.0
+      gamepad.yaw:
+        from: js.axis.6
+      gamepad.a:
+        from: js.button.0
+      gamepad.b:
+        from: js.button.1
 ```
 
 字段：
@@ -145,10 +151,22 @@ sources:
     hold_ms: 200
     stop: space
     signals:
-      keyboard.vx: {from: keyboard.axis, negative: s, positive: w}
-      keyboard.vy: {from: keyboard.axis, negative: d, positive: a}
-      keyboard.yaw: {from: keyboard.axis, negative: e, positive: q}
-      keyboard.normal: {from: keyboard.key, key: "1", hold_ms: 200}
+      keyboard.vx:
+        from: keyboard.axis
+        negative: s
+        positive: w
+      keyboard.vy:
+        from: keyboard.axis
+        negative: d
+        positive: a
+      keyboard.yaw:
+        from: keyboard.axis
+        negative: e
+        positive: q
+      keyboard.normal:
+        from: keyboard.key
+        key: "1"
+        hold_ms: 200
 ```
 
 字段：
@@ -176,7 +194,9 @@ escape
 普通键写单字符：
 
 ```yaml
-keyboard.sin_wave: {from: keyboard.key, key: "0"}
+keyboard.sin_wave:
+  from: keyboard.key
+  key: "u"
 ```
 
 ## 4. CRSF source
@@ -196,22 +216,31 @@ sources:
     loss_timeout_ms: 300
     cooldown_ms: 1000
     signals:
-      crsf.left_x:       {from: crsf.channel.1}   # CH1 / 左摇杆 X
-      crsf.left_y:       {from: crsf.channel.2}   # CH2 / 左摇杆 Y
-      crsf.trigger_right: {from: crsf.channel.3}  # CH3 / RT
-      crsf.right_x:      {from: crsf.channel.4}   # CH4 / 右摇杆 X
-      crsf.right_y:      {from: crsf.channel.5}   # CH5 / 右摇杆 Y
-      crsf.trigger_left: {from: crsf.channel.6}   # CH6 / LT
-      crsf.button_group_a: {from: crsf.channel.7} # A/B/X/Y 编码组
-      crsf.button_group_b: {from: crsf.channel.8} # LB/RB/Back/Start/D-pad 编码组
+      crsf.left_x:
+        from: crsf.channel.1        # CH1 / 左摇杆 X
+      crsf.left_y:
+        from: crsf.channel.2        # CH2 / 左摇杆 Y
+      crsf.trigger_right:
+        from: crsf.channel.3        # CH3 / RT
+      crsf.right_x:
+        from: crsf.channel.4        # CH4 / 右摇杆 X
+      crsf.right_y:
+        from: crsf.channel.6        # CH6 / 右摇杆 Y
+      crsf.trigger_left:
+        from: crsf.channel.7        # CH7 / LT
+      crsf.button_group_a:
+        from: crsf.channel.8        # CH8 / A/B/X/Y 编码组
+      crsf.button_group_b:
+        from: crsf.channel.9        # CH9 / LB/RB/Back/Start/D-pad 编码组
 ```
 
-- 默认 `xbox_default.yaml` 把 CH1..CH8 映射为虚拟 Xbox。CH1/CH2 是左摇杆 X/Y，
-  CH3/CH6 是 RT/LT，CH4/CH5 是右摇杆 X/Y；CH2 在 `move.vx` 绑定处反向，CH5
-  使用时也应添加 `direction: -1`。CH7 是按键组 A：`200/400/600/800` 分别代表
-  A/B/X/Y，`992` 为空闲；CH8 是按键组 B：`200/400/600/800` 分别代表
+- 默认 `xbox_default.yaml` 使用 CH1、CH2、CH3、CH4、CH6、CH7、CH8、CH9。CH1/CH2
+  是左摇杆 X/Y，CH3/CH7 是 RT/LT，CH4/CH6 是右摇杆 X/Y；CH2 在 `move.vx`
+  绑定处反向，CH6 使用时也应添加 `direction: -1`。CH8 是按键组 A：
+  `200/400/600/800` 分别代表 A/B/X/Y，`992` 为空闲；CH9 是按键组 B：
+  `200/400/600/800` 分别代表
   LB/RB/Back/Start，`1180/1380/1580/1780` 分别代表 D-pad 上/下/左/右，`992` 为空闲。
-- CH7/CH8 在默认 YAML 中会先解为 `crsf.button_group_a`、`crsf.button_group_b`
+- CH8/CH9 在默认 YAML 中会先解为 `crsf.button_group_a`、`crsf.button_group_b`
   enum，再通过 `inputs[].when` 派生 A/B/X/Y/LB/RB/Start/Back 的 bool control。D-pad 左、右
   分别以 `+1`、`-1` 映射到 CRSF yaw；上、下仍保留为 enum，可按需绑定输出。
 - `crsf.channel.1` 到 `crsf.channel.16` 是 driver 写入的原始通道，默认按旧工程的
@@ -232,7 +261,10 @@ SBUS、UDP/TCP、蓝牙 HID 或其他串口协议仍按同一套 `sources -> con
 只有持续流式协议、且字段可能独立停止更新时才设置：
 
 ```yaml
-udp.vx: {from: udp.vx, timeout_ms: 500, failsafe: 0.0}
+udp.vx:
+  from: udp.vx
+  timeout_ms: 500
+  failsafe: 0.0
 ```
 
 含义是该 raw signal 超过 500 ms 未更新时写入 `failsafe`。它不会切换设备，也不能替代 driver 的 `is_available()`。
@@ -330,7 +362,10 @@ controls:
 
 ```yaml
 controls:
-  button.south: {type: bool, inputs: [{source: gamepad.a}]}
+  button.south:
+    type: bool
+    inputs:
+      - source: gamepad.a
 ```
 
 模拟轴当按钮：
@@ -341,7 +376,8 @@ controls:
     type: bool
     threshold: 0.85
     hysteresis: 0.05
-    inputs: [{source: gamepad.trigger_left}]
+    inputs:
+      - source: gamepad.trigger_left
 ```
 
 字段：
@@ -360,7 +396,8 @@ controls:
     type: enum
     default: idle
     hysteresis: 0.03
-    inputs: [{source: crsf.button_group_b}]
+    inputs:
+      - source: crsf.button_group_b
     positions:
       lb:         [-1.0, -0.846]
       rb:         [-0.845, -0.602]
@@ -405,8 +442,12 @@ controls:
     inputs:
       - when:
           any:
-            - [trigger.right, button.west]
-            - [keyboard.sin_wave]
+            - - trigger.right
+              - button.west
+              - released: trigger.left
+              - released: shoulder.left
+              - released: shoulder.right
+            - - keyboard.sin_wave
         value: true
 ```
 
@@ -462,8 +503,12 @@ outputs:
     - output: btn_1=1
       when:
         any:
-          - [shoulder.right, button.west]
-          - [keyboard.normal]
+          - - shoulder.right
+            - button.west
+            - released: shoulder.left
+            - released: trigger.left
+            - released: trigger.right
+          - - keyboard.normal
 ```
 
 顶层字段：
@@ -559,16 +604,28 @@ when: [keyboard.normal]
 多个 control 同时满足：
 
 ```yaml
-when: [shoulder.right, button.west]
+when:
+  - shoulder.right
+  - button.west
+  - released: shoulder.left
+  - released: trigger.left
+  - released: trigger.right
 ```
+
+辅助键组合必须把未参与组合的其他辅助键全部写成 `released`，否则三键组合也会命中
+两键规则。
 
 任意一组满足：
 
 ```yaml
 when:
   any:
-    - [shoulder.right, button.west]
-    - [keyboard.normal]
+    - - shoulder.right
+      - button.west
+      - released: shoulder.left
+      - released: trigger.left
+      - released: trigger.right
+    - - keyboard.normal
 ```
 
 显式 pressed：
@@ -585,6 +642,8 @@ when:
   - button.west
   - released: shoulder.left
   - released: shoulder.right
+  - released: trigger.left
+  - released: trigger.right
 ```
 
 枚举等于：
@@ -650,13 +709,18 @@ system_reset_motion_after:
 1. 在 `sources.keyboard.signals` 添加：
 
 ```yaml
-keyboard.sin_wave: {from: keyboard.key, key: "0"}
+keyboard.sin_wave:
+  from: keyboard.key
+  key: "u"
 ```
 
 2. 在 `controls` 添加：
 
 ```yaml
-keyboard.sin_wave: {type: bool, inputs: [{source: keyboard.sin_wave}]}
+keyboard.sin_wave:
+  type: bool
+  inputs:
+    - source: keyboard.sin_wave
 ```
 
 3. 在 `outputs.edge` 添加一个 `btn_N=value` 输出：

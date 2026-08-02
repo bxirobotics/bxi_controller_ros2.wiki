@@ -6,21 +6,25 @@ Mod 不需要在清单中重复声明名称，身份直接来自已有的 Mod ID
 ## Logger 命名
 
 ```text
-<main-node>.framework.runtime
-<main-node>.framework.scheduler
-<main-node>.framework.state_machine
-<main-node>.mod.com.bxi.normal_depth
-<main-node>.mod.com.bxi.normal_depth.state.normal_depth
-<main-node>.mod.com.example.device.node.sensor_bridge
+<main-node>.fw.runtime
+<main-node>.fw.scheduler
+<main-node>.fw.state_machine
+<main-node>.com.bxi.normal_depth
+<main-node>.com.bxi.normal_depth.state.normal_depth
+<main-node>.com.example.device.node.sensor_bridge
 ```
 
 这些是真实的 ROS child logger 名称，可在终端和 `/rosout` 中识别，也可按 scope 设置
 等级。外层 launch 仍可能显示 `[bxi_example_py_elf3_demo-2]`，那是 launch Action
 的输出来源；内层 ROS logger 名称才是框架组件身份。
 
+配置仍使用完整逻辑 scope：`framework.*` 和 `mod.*`。运行时只把显示名称缩短为
+`fw.*`，并移除 `mod.` 前缀；不要把终端里看到的短名称原样复制到
+`logging.levels`。
+
 ## State 日志 API
 
-Mod API 3.0 只保留一个状态日志入口：
+Mod API 4.0 只保留一个状态日志入口：
 
 ```python
 class MyState(RobotControlState):
@@ -60,8 +64,8 @@ State 和 Node，除非后面再写更具体的 scope。支持 `debug`、`info`�
 Mod Node 的 stdout/stderr 由一个非控制线程统一排空，每行附加来源：
 
 ```text
-[mod=com.example.device node=sensor_bridge stream=stdout] Device ready
-[mod=com.example.device node=sensor_bridge stream=stderr] Traceback (most recent call last):
+[com.example.device/sensor_bridge:out] Device ready
+[com.example.device/sensor_bridge:err] Traceback (most recent call last):
 ```
 
 这个机制对 Python、C/C++、ROS executable、普通 command 和厂商 SDK 一致。框架向

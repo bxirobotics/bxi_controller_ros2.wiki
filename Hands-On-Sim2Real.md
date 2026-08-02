@@ -30,14 +30,35 @@ mods/com.customer.sim2real/
 ```
 
 ```python
+from bxi_example_py_elf3.framework.mod_api import ModDefinition, ResourceKey
+
+from .policy import CustomerPolicy
+from .state import CustomerWalkState
+
+
 POLICY = ResourceKey[CustomerPolicy]("com.customer.sim2real/policy")
 
 
 def _load(context):
     return CustomerPolicy(str(context.asset("assets/policy.onnx")))
+
+
+def create_mod(context):
+    context.register_resource(POLICY, _load, policy="on_demand")
+    policy = context.resource(POLICY)
+    return ModDefinition(
+        state_factories={
+            "customer_walk": lambda state: CustomerWalkState(
+                state.name,
+                state.state_id,
+                policy,
+            )
+        }
+    )
 ```
 
-在 policy 构造器中验证模型维度、关节数和必需张量，尽量在首次加载时失败。
+在 policy 构造器中验证模型维度、关节数和必需张量，让错误发生在 Resource 准备阶段，
+不要推迟到第一个控制周期。
 
 ## 3. 状态模板
 
@@ -46,7 +67,7 @@ class CustomerWalkState(
     RobotControlState, EntryFrameProvider, RunningFrameProvider
 ):
     def __init__(self, name, state_id, policy):
-        super().__init__(name, state_id)
+        super().__init__(name, state_id, resources=(policy,))
         self._policy = policy
 
     @property
@@ -56,8 +77,7 @@ class CustomerWalkState(
     def on_prepare(self, ctx, from_state):
         ctx.preheat_model(
             self.policy,
-            with_cmd_vel=True,
-            cmd_vel=self.get_cmd_vel(ctx),
+            command=self.get_cmd_vel(ctx),
         )
 
     def get_entry_frame(self, ctx):
@@ -106,7 +126,7 @@ states:
 ## 5. 分阶段验证
 
 1. 离线检查 ONNX 输入输出和默认动作。
-2. 加载 Mod，确认模型保持惰性且清单图通过。
+2. 加载 Mod，确认 `on_demand` 模型保持 `unloaded` 且清单图通过。
 3. 仿真静止输入，验证关节顺序和四元数。
 4. 仿真小速度，检查方向和限幅。
 5. 验证进入/退出过渡和零力矩安全路由。

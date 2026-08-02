@@ -72,7 +72,11 @@ RobotControlRuntime
 
 ## 6. ResourceManager
 
-注册时只保存 key、owner、Mod 根和 factory。`ResourceHandle.get()` 第一次调用才构造实例；`context.asset()` 负责限定资产必须位于本 Mod 的 `assets/`。关闭运行时会逆序调用实例的 `close()`。
+注册时保存 key、owner、Mod 根、factory 和 `startup/on_demand` 策略。资源工作线程负责
+实际构造：`startup` 在控制循环开始前统一准备，`on_demand` 在状态机第一次请求需要它的
+目标状态时准备。`ResourceHandle.get()` 只返回 `ready` 实例，不发起加载，也不等待。
+`context.asset()` 负责限定资产必须位于本 Mod 的 `assets/`。关闭运行时会等待正在准备的
+资源，并逆序调用已创建实例的 `close()`。
 
 ## 7. 每个控制周期
 
@@ -101,9 +105,17 @@ RobotControlRuntime 到达绝对时间释放点
 Transition 是状态机在源状态和目标状态之间创建的一次切换 Session。它在目标状态正式进入前暂时负责每周期的电机输出，用来处理两边 `qpos/kp/kd` 不连续时的保持、增益渐变或帧混合；`instant` Session 则立即完成。
 
 ```text
-plan.validate_states(source, target)
-target.on_prepare(ctx, source)
-session = plan.create_session(...)
+请求目标状态
+  -> 检查 is_available()
+  -> 检查 required_resources
+       -> unloaded：异步 request，记录 preparing，当前状态继续运行
+       -> loading：继续等待
+       -> failed：取消请求并报告资源错误
+       -> ready：继续
+  -> 准备目标状态需要的 Mod Node
+  -> target.on_prepare(ctx, source)
+  -> plan.validate_states(source, target)
+  -> session = plan.create_session(...)
 
 每帧：session.update(ctx, dt)
 
@@ -123,7 +135,10 @@ target.on_enter(ctx)
 
 状态机验证未知目标、未声明事件、过渡能力、不可达状态和无出边状态。DOT/Mermaid 导出来自同一合成配置。
 
-状态信息话题包含当前状态、pending/active transition、本周期事件以及 states、actions、profiles 和 remote events 快照。`graph.actions[]` 中的 manifest 会像 state manifest 一样展开，`label` 可直接用于界面显示。
+状态信息话题包含当前状态、pending、preparing、active transition、本周期事件以及
+states、actions、profiles 和 remote events 快照。`preparing.resources[]` 给出目标状态资源
+的 id、status 和错误。`graph.actions[]` 中的 manifest 会像 state manifest 一样展开，
+`label` 可直接用于界面显示。
 
 Mod 节点状态位于顶层 `nodes[]`。进程内节点加入主 `MultiThreadedExecutor`；独立进程节点由 runner 加载同一个 Mod entrypoint。State 生命周期节点在目标状态准备前启动，过渡取消时回收，切换完成后释放源状态不再需要的节点。
 
