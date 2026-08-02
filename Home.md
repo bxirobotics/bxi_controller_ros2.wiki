@@ -4,6 +4,21 @@
 输入系统、Sim2Real 和框架维护。Mod 是动作与业务能力的主要扩展机制，但不是整个框架
 的边界。
 
+## 框架能力一览
+
+| 能力 | 当前提供的特性 | 深入阅读 |
+| --- | --- | --- |
+| 模块化动作系统 | 动作、模型、状态、事件、路由和资产封装为独立 Mod；支持版本约束、依赖、冲突、启停、外置部署和发布可见性 | [Mod 系统](Mod-System) |
+| 分层状态开发 API | 以 `RobotControlState` 为核心，同时提供固定姿态、公式轨迹、在线策略和动作回放便捷基类；支持强类型 YAML 参数和完整生命周期 | [状态开发指南](Mod-State-Development-Guide) |
+| 安全状态切换 | 内置保持、增益渐变、序列过渡和双状态实时混合；支持进入帧、运行帧、取消准备及业务自定义 Transition | [状态机配置](State-Machine-Config)、[自定义过渡](Custom-Transition) |
+| 具名关节与命令合成 | 按关节名处理 29/31/N 关节布局，支持局部模型输出、跨布局解析，以及模型、ROS、IK、轨迹等多来源命令的所有权校验与合成 | [关节布局与映射](Joint-Layout-And-Mapping)、[多来源命令合成](Joint-Command-Composition) |
+| 模型推理与资源管理 | 支持 ONNX Runtime、OpenVINO、RKNN 后端选择和回退；模型可在启动期准备或首次请求时异步加载，并统一预热、缓存和关闭 | [推理框架架构](Inference-Architecture)、[模型与资源](Model-And-Launch) |
+| 仿真与真机统一接入 | 平台适配层隔离机器人消息和硬件 SDK；MuJoCo 与真机可使用一致的相机逻辑名和 ROS 话题契约，仅切换 `simulation/hardware` 前缀 | [平台适配指南](Robot-Platform-Integration)、[Sim2Real](Hands-On-Sim2Real) |
+| 深度感知策略 | 独立相机进程发布 `Image + CameraInfo`，策略根据真实内参裁剪 FOV、缩放和旋转；支持相机新鲜度检查与失联安全退出 | [深度感知行走](Hands-On-Depth-Policy-State) |
+| 多设备输入映射 | 键盘、Xbox/兼容手柄和 CRSF 统一映射到业务 control；支持组合键、互斥 released 条件、曲线、优先级和自定义 UDP/串口 Driver | [输入映射](Remote-Config)、[自定义 Input Driver](Custom-Input-Driver) |
+| 受管辅助进程 | Mod 可声明 Python、原生可执行文件、ROS 包节点和普通命令；支持按状态启停、依赖顺序、CPU 角色、环境隔离、异常重启和分阶段关闭 | [Mod 子节点](Mod-Nodes) |
+| 实时控制与工程交付 | 提供周期预算、deadline 统计、CPU 亲和性和实时调度；启动期完成状态图、输入冲突和依赖校验，并支持分级日志、公开版裁剪与自检 | [控制调度](Control-Scheduler)、[调试](Debugging)、[发布保护](Release-Protection) |
+
 ## 先选择你的入口
 
 | 你的目标 | 从这里开始 | 接下来阅读 |
