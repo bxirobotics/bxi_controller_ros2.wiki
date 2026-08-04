@@ -18,6 +18,7 @@
 | 深度感知策略 | 独立相机进程发布 `Image + CameraInfo`，策略根据真实内参裁剪 FOV、缩放和旋转；支持相机新鲜度检查与失联安全退出 | [深度感知行走](Hands-On-Depth-Policy-State) |
 | 多设备输入映射 | 键盘、Xbox/兼容手柄和 CRSF 统一映射到业务 control；支持组合键、互斥 released 条件、曲线、优先级和自定义 UDP/串口 Driver | [输入映射](Remote-Config)、[自定义 Input Driver](Custom-Input-Driver) |
 | 受管辅助进程 | Mod 可声明 Python、原生可执行文件、ROS 包节点和普通命令；支持按状态启停、依赖顺序、CPU 角色、环境隔离、异常重启和分阶段关闭 | [Mod 子节点](Mod-Nodes) |
+| AI 辅助开发 | 源码内置 `elf3-feature-development` Skill，引导 AI 依据当前框架代码、生产 Mod 和 Wiki 规划功能边界、按键、App 展示、关节命令、依赖和分层验证 | [使用项目内置 Skill](AI-Assisted-Development) |
 | 实时控制与工程交付 | 提供周期预算、deadline 统计、CPU 亲和性和实时调度；启动期完成状态图、输入冲突和依赖校验，并支持分级日志、公开版裁剪与自检 | [控制调度](Control-Scheduler)、[调试](Debugging)、[发布保护](Release-Protection) |
 
 ## 先选择你的入口
@@ -25,6 +26,7 @@
 | 你的目标 | 从这里开始 | 接下来阅读 |
 | --- | --- | --- |
 | 新增姿态、轨迹或动作状态 | [用 Mod API 4.0 开发第一个动作](Hands-On-Custom-State) | [Mod 状态开发进阶指南](Mod-State-Development-Guide) |
+| 使用 AI 辅助实现或审查 ELF3 功能 | [使用项目内置 Skill](AI-Assisted-Development) | [Mod 公共 API](Mod-Public-API) |
 | 接入 ONNX、NPZ 或感知策略 | [把模型动作封装成 Mod](Hands-On-Model-State) | [推理框架架构](Inference-Architecture) |
 | 接入自己的机器人消息、SDK 或硬件 | [机器人平台适配指南](Robot-Platform-Integration) | [Sim2Real](Hands-On-Sim2Real) |
 | 修改状态机、调度器或框架内部 | [架构总览](Architecture) | [框架底层运行原理](Framework-Internals) |
@@ -85,6 +87,7 @@
 | 为 Mod 启动相机、感知或通信 ROS 节点 | [Mod 子节点声明与运行](Mod-Nodes) |
 | 查询某个 YAML 字段 | [YAML 字段参考](YAML-Reference) |
 | 组织多个 Mod、启动校验和发布 | [工程化组合示例](Hands-On-High-Ceiling) |
+| 使用 AI 规划、实现或审查项目功能 | [项目内置 AI 开发 Skill](AI-Assisted-Development) |
 | 生成公开发布树 | [发布保护与公开版同步](Release-Protection) |
 
 ## 文档类型
