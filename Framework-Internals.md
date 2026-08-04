@@ -90,6 +90,7 @@ RobotControlRuntime 到达绝对时间释放点
        -> state_machine.update(dt, events)
        -> Transition 或当前状态生成最终 MotorFrame
   -> 调用 BxiExample.publish_motor_frame()
+       -> 按名称应用仍在有效期内的 actuators_cmds_override
        -> 把 MotorFrame 写入 ActuatorCmds 并发布
   -> BxiExample 按频率发布 state_machine_info
 ```
@@ -102,7 +103,7 @@ RobotControlRuntime 到达绝对时间释放点
 
 ## 8. 状态切换
 
-Transition 是状态机在源状态和目标状态之间创建的一次切换 Session。它在目标状态正式进入前暂时负责每周期的电机输出，用来处理两边 `qpos/kp/kd` 不连续时的保持、增益渐变或帧混合；`instant` Session 则立即完成。
+Transition 是状态机在源状态和目标状态之间创建的一次切换 Session。它在目标状态正式进入前暂时负责每周期的电机输出，用来处理两边 MIT 命令字段不连续时的保持、增益渐变或帧混合；`instant` Session 则立即完成。
 
 ```text
 请求目标状态

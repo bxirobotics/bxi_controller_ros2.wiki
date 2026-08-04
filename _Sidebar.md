@@ -33,6 +33,7 @@
 ## 平台接入与控制时序
 
 - [机器人平台适配指南](Robot-Platform-Integration)
+- [运行时关节命令覆盖](Motor-Command-Override)
 - [框架控制调度](Control-Scheduler)
 - [日志系统](Logging)
 

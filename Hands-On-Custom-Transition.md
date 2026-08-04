@@ -1,6 +1,6 @@
 # 手把手 4：在 Mod 内写自定义过渡
 
-Transition 负责在状态切换期间临时生成电机帧。需要它是因为源状态和目标状态的 `qpos/kp/kd` 不一定连续，直接切换可能造成突跳；内置过渡可以保持、渐增增益或混合两个运行状态。
+Transition 负责在状态切换期间临时生成电机帧。需要它是因为源状态和目标状态的 MIT 命令字段不一定连续，直接切换可能造成突跳；内置过渡可以保持、渐增增益或混合两个运行状态。
 
 当这些内置策略无法表达业务需要的切换过程时，才需要自定义 Transition。本课为 `com.example.sin_wave` 增加 `pose_gain_blend`，平滑混合过渡开始帧和目标进入帧。
 
@@ -51,6 +51,8 @@ class PoseGainBlendTransition(SingleClassTransition):
             ctx.last_motor_frame.qpos,
             ctx.last_motor_frame.kp,
             ctx.last_motor_frame.kd,
+            vel=ctx.last_motor_frame.vel,
+            torque=ctx.last_motor_frame.torque,
         )
         natural_target = require_entry_frame_provider(to_state).get_entry_frame(ctx)
         self._target = MotorFrame.empty(ctx.robot_layout)
@@ -65,8 +67,10 @@ class PoseGainBlendTransition(SingleClassTransition):
             alpha = progress * progress * (3.0 - 2.0 * progress)
         for start, target, output in (
             (self._start.qpos, self._target.qpos, self._output.qpos),
+            (self._start.vel, self._target.vel, self._output.vel),
             (self._start.kp, self._target.kp, self._output.kp),
             (self._start.kd, self._target.kd, self._output.kd),
+            (self._start.torque, self._target.torque, self._output.torque),
         ):
             np.subtract(target, start, out=output)
             output *= alpha
@@ -124,7 +128,14 @@ states:
 class SinWaveState(RobotControlState, EntryFrameProvider):
     def get_entry_frame(self, ctx):
         last = ctx.last_motor_frame
-        return self._motor_frame(ctx, last.qpos, last.kp, last.kd)
+        return self._motor_frame(
+            ctx,
+            last.qpos,
+            last.kp,
+            last.kd,
+            vel=last.vel,
+            torque=last.torque,
+        )
 ```
 
 ## 4. 清单 profile 和 route

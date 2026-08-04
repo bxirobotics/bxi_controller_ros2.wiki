@@ -60,7 +60,7 @@ routes:
     transition: dual_running_blend
 ```
 
-route 决定状态切换的方向，`transition` 决定切换期间如何生成电机帧。之所以把两者分开，是因为同一对状态可能需要不同的安全切换方式：直接替换不连续的 `qpos/kp/kd` 可能产生突跳，而保持、增益渐变或双状态混合可以分别适配不同动作。
+route 决定状态切换的方向，`transition` 决定切换期间如何生成电机帧。之所以把两者分开，是因为同一对状态可能需要不同的安全切换方式：直接替换不连续的 MIT 命令字段可能产生突跳，而保持、增益渐变或双状态混合可以分别适配不同动作。
 
 描述 Mod 的 `schema/id/name/version/api/enable/entrypoint/visibility/requires/conflicts/python_exports/runtime_requirements` 必须全部显式填写。`entrypoint: null` 表示每个状态使用 `factory: module:Class` 的约定式加载；高级插件必须明确写出 `entrypoint: plugin:create_mod`，框架不会根据目录中是否存在 `plugin.py` 猜测入口。简写的 `label/priority/index/group/icon/confirm/confirm_message` 会归一化到内部 `manifest`，完整写法继续兼容。
 

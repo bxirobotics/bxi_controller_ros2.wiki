@@ -717,7 +717,7 @@ states:
 
 ## 7. 自定义 Transition：让“怎么切换”也可插拔
 
-新概念：状态描述自己运行时的行为，Transition 描述从状态机收到切换请求到目标状态正式进入之间如何生成电机帧。需要单独设计这段过程，是因为两边的 `qpos/kp/kd` 可能不连续，直接切换可能让机器人突然动作；内置实现可以保持、渐增增益或混合两边的运行帧。
+新概念：状态描述自己运行时的行为，Transition 描述从状态机收到切换请求到目标状态正式进入之间如何生成电机帧。需要单独设计这段过程，是因为两边的 MIT 命令字段可能不连续，直接切换可能让机器人突然动作；内置实现可以保持、渐增增益或混合两边的运行帧。
 
 只有内置策略不能表达业务需要时才自定义 Transition。下面新增 `pose_gain_blend.py`：
 
@@ -758,6 +758,8 @@ class PoseGainBlend(SingleClassTransition):
             ctx.last_motor_frame.qpos,
             ctx.last_motor_frame.kp,
             ctx.last_motor_frame.kd,
+            vel=ctx.last_motor_frame.vel,
+            torque=ctx.last_motor_frame.torque,
         )
         natural_target = require_entry_frame_provider(to_state).get_entry_frame(ctx)
         self.target = MotorFrame.empty(ctx.robot_layout)
@@ -770,8 +772,10 @@ class PoseGainBlend(SingleClassTransition):
         alpha = progress * progress * (3.0 - 2.0 * progress)
         for start, target, output in (
             (self.start.qpos, self.target.qpos, self.output.qpos),
+            (self.start.vel, self.target.vel, self.output.vel),
             (self.start.kp, self.target.kp, self.output.kp),
             (self.start.kd, self.target.kd, self.output.kd),
+            (self.start.torque, self.target.torque, self.output.torque),
         ):
             np.subtract(target, start, out=output)
             output *= alpha

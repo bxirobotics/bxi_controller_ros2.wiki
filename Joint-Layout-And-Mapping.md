@@ -166,8 +166,8 @@ ROBOT_COMMAND_DEFAULTS = JointCommandDefaults(
 )
 ```
 
-缺少任一默认项时框架停止该控制周期并说明缺失名称。它不会猜测 position/kp/kd、自动补零
-或沿用上一帧。
+缺少任一默认项时框架停止该控制周期并说明缺失名称。它不会猜测 position/kp/kd 或沿用
+上一帧；MIT 命令的 `vel/torque` 则按协议明确补 0。
 
 `JointCommandDefaults` 只表示“该状态没有任何来源控制这个硬件关节时”的固定平台兜底。
 话题、IK、正弦轨迹等动态命令应作为 State 的命令 Layer，不能写进 Defaults。
@@ -199,7 +199,7 @@ ctx.resolve_motor_frame(natural_from, full_from)
 ctx.resolve_motor_frame(natural_to, full_to)
 ```
 
-两端都成为完整 Robot Layout 后，才混合 qpos、kp 和 kd。因此：
+两端都成为完整 Robot Layout 后，才混合 qpos、vel、kp、kd 和 torque。因此：
 
 - 29 关节状态切到 31 关节状态时，新增关节从平台默认目标平滑进入新状态目标。
 - 31 关节状态切到 29 关节状态时，新增硬件关节平滑回到默认目标。
@@ -216,8 +216,10 @@ ctx.resolve_motor_frame(natural_to, full_to)
 publish(
     names=frame.layout.names,
     position=frame.qpos,
+    velocity=frame.vel,
     kp=frame.kp,
     kd=frame.kd,
+    feedforward_torque=frame.torque,
 )
 ```
 

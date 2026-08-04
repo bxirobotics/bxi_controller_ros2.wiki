@@ -138,7 +138,7 @@ logging:
 
 ### 内置过渡类型
 
-Transition 是源状态与目标状态之间的切换策略，决定切换期间怎样生成电机 `qpos/kp/kd`。它的主要作用是处理两边输出不连续的问题，避免直接换帧造成突跳；`instant` 表示明确选择不做中间处理。
+Transition 是源状态与目标状态之间的切换策略，决定切换期间怎样生成完整 MIT 电机帧。它的主要作用是处理两边输出不连续的问题，避免直接换帧造成突跳；`instant` 表示明确选择不做中间处理。
 
 - `instant`
 - `hold`
@@ -149,6 +149,42 @@ Transition 是源状态与目标状态之间的切换策略，决定切换期间
 各字段见 [自定义过渡](Custom-Transition) 和 [双状态运行混合](Hands-On-Dual-Running-Blend)。
 
 ## 3. mod.yaml
+
+### 安全预设占位符
+
+`mod.yaml` 的任意字符串值都可以使用带 `bxi.` 命名空间的固定占位符。展开发生在 YAML
+安全解析之后、Mod 校验和插件导入之前，每次加载清单只计算一次。映射键不参与展开。
+
+```yaml
+states:
+  demo:
+    manifest:
+      confirm_message: >-
+        当前平台：${bxi.system.name} ${bxi.system.release}
+        ${bxi.system.machine}
+```
+
+| 占位符 | 内容示例 |
+| --- | --- |
+| `${bxi.system.name}` | `Linux` |
+| `${bxi.system.release}` | 当前内核版本 |
+| `${bxi.system.machine}` | `x86_64`、`aarch64` |
+| `${bxi.system.hostname}` | 当前主机名 |
+| `${bxi.system.ip}` | 默认路由选用的本机 IPv4 地址 |
+| `${bxi.python.version}` | 当前 Python 版本 |
+| `${bxi.runtime.platform}` | Mod 运行平台标签，如 `linux-x86_64` |
+| `${bxi.runtime.python_tag}` | 平台与 CPython ABI 组合标签 |
+
+这不是模板语言，也不执行命令。`$(uname)`、反引号和 `${HOME}` 会保持原文；未知的
+`${bxi.…}` 会直接阻止加载，以便尽早发现拼写错误。要原样显示一个 BXI 占位符，在开头
+使用双美元符号，例如 `$${bxi.system.name}` 最终显示为 `${bxi.system.name}`。
+
+新增框架预设只需在 `framework/runtime/mod_placeholders.py` 的固定 provider 注册表中增加
+一项。Provider 只能返回进程或平台元数据，禁止调用 Shell、执行清单提供的命令或求值表达式。
+
+`${bxi.system.ip}` 通过本机 UDP socket 查询内核为默认路由选择的源地址，不会发送探测包。
+无默认路由时依次回退到主机名解析得到的首个非回环 IPv4 和 `127.0.0.1`。机器人存在多张
+网卡时，它表示当前默认出口使用的地址，不是所有接口地址列表。
 
 ### 顶层字段
 

@@ -66,6 +66,10 @@ from bxi_example_py_elf3.framework.mod_api import (
 `MotorFrame.layout` 输出 29、31 或任意 N 个关节；Framework 在 `set_motor_target()` 中按名称
 解析成完整 Robot Layout。需要最近完整命令时读取 `ctx.last_motor_frame`。
 
+`MotorFrame` 使用完整 MIT 字段：`qpos/vel/kp/kd/torque` 分别对应
+`p_des/v_des/kp/kd/t_ff`，五个 `float32` 数组始终存在且与 `layout` 等长。现有状态只传
+`qpos/kp/kd` 即可，未传的 `vel/torque` 会在每次构造或更新时写成全 0，不会保留旧缓冲值。
+
 `RobotControlState.is_available(ctx)` 是进入前的非阻塞健康检查，默认返回 `True`。状态机只有
 在目标可用时才准备 Transition。`request_state()` 返回请求是否被接受：`True` 表示已开始、
 已排队或正在准备 Resource，不表示 Transition 已完成；`False` 表示目标当前不可用或目标 Mod 节点启动失败，

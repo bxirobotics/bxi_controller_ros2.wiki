@@ -29,7 +29,7 @@ ELF3 状态，整理成框架观测，再把框架输出转换成 ELF3 电机命
 | `RobotControlRuntime` 和控制调度 | 机器人关节布局、硬件顺序和标定 |
 | 适用于新机器人的 Mod 与状态图 | IMU 坐标系、四元数方向和单位 |
 | 可复用的策略与推理后端 | 模型是否真的适配目标机构 |
-| `MotorFrame` 完整 PD 目标契约 | 上电、使能、看门狗和故障停机 |
+| `MotorFrame` 完整 MIT 命令契约 | 上电、使能、看门狗和故障停机 |
 
 消息转换不能让为另一种机构训练的模型安全工作。只要关节拓扑、默认姿态、传感器语义或
 控制频率改变，就必须重新确认策略契约，必要时重新训练模型和调整 Mod 参数。
@@ -138,20 +138,28 @@ RobotObservation(
 
 ```python
 frame.layout  # 本帧完整关节布局
-frame.qpos   # float32, shape=(frame.layout.dof_num,)
-frame.kp     # float32, 同一布局
-frame.kd     # float32, 同一布局
+frame.qpos    # p_des, float32, shape=(frame.layout.dof_num,)
+frame.vel     # v_des, float32, 同一布局
+frame.kp      # kp, float32, 同一布局
+frame.kd      # kd, float32, 同一布局
+frame.torque  # t_ff, float32, 同一布局
 ```
 
-`MotorFrame` 是完整的关节 PD 目标，不是硬件消息，也不是力矩。ELF3 将它解释为：
+`MotorFrame` 是完整的 MIT 关节命令，不是具体硬件消息。五个数组始终存在、使用同一布局，
+对应关系为：
 
 ```text
 q_des = frame.qpos
-dq_des = 0
+dq_des = frame.vel
 kp = frame.kp
 kd = frame.kd
-tau_ff = 0
+tau_ff = frame.torque
 ```
+
+状态调用 `MotorFrame.create()`、`MotorFrame.update()` 或
+`RobotControlState._motor_frame()` 时可以不传 `vel/torque`，框架会明确写入等长全 0 数组。
+因此默认行为仍是位置 PD，但字段本身不是可选值，也不会复用上一周期的速度或前馈力矩。
+Resolver 把局部 State Layout 补成完整 Robot Layout 时，新增关节的 `vel/torque` 也固定为 0。
 
 只有目标位置的硬件可以只发送 `qpos`，但这样会丢失 gain ramp 等语义，必须重新验证。
 纯力矩执行器应在可靠的底层伺服环中实现 PD、饱和和看门狗，不能把 `qpos` 当成力矩。
@@ -342,8 +350,10 @@ class MyRobotAdapter(Node):
     def publish_motor_frame(self, frame: MotorFrame) -> None:
         if not (
             np.all(np.isfinite(frame.qpos))
+            and np.all(np.isfinite(frame.vel))
             and np.all(np.isfinite(frame.kp))
             and np.all(np.isfinite(frame.kd))
+            and np.all(np.isfinite(frame.torque))
         ):
             self._send_safe_command()
             raise RuntimeError("framework produced a non-finite motor frame")
@@ -351,8 +361,10 @@ class MyRobotAdapter(Node):
         msg = NamedJointCommand()
         msg.name = frame.layout.names
         msg.position = frame.qpos.tolist()
+        msg.velocity = frame.vel.tolist()
         msg.kp = frame.kp.tolist()
         msg.kd = frame.kd.tolist()
+        msg.feedforward_torque = frame.torque.tolist()
         self._command_pub.publish(msg)
 
     def _send_safe_command(self) -> None:

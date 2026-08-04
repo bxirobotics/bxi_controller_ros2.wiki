@@ -25,13 +25,14 @@
        -> JointCommandResolver 补齐完整 Robot Layout
        -> Transition 在完整布局上插值
        -> BxiExample.publish_motor_frame()
+       -> 可选 actuators_cmds_override 按名称覆盖最终命令
   -> BxiExample 将 MotorFrame 转换为 ActuatorCmds
   -> 机器人硬件
 ```
 
 这条边界的核心约定很简单：平台每周期给框架一份完整观测和事件，框架返回最终电机帧。框架不创建硬件消息，不发布电机话题，也不负责机器人 reset。因此更换消息类型、总线或硬件平台时，状态图和 Mod 不需要跟着改。
 
-当 route 要求切换状态时，`RobotStateMachine` 会在源状态和目标状态之间执行 Transition。它负责切换期间的电机帧，避免两边 `qpos/kp/kd` 不连续时直接换帧产生突跳；完成后目标 `RobotControlState` 才接管正常更新。
+当 route 要求切换状态时，`RobotStateMachine` 会在源状态和目标状态之间执行 Transition。它负责切换期间的电机帧，避免两边 MIT 命令字段不连续时直接换帧产生突跳；完成后目标 `RobotControlState` 才接管正常更新。
 
 配置和代码的加载流：
 

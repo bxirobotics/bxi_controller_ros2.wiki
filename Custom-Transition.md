@@ -1,6 +1,6 @@
 # 自定义过渡
 
-过渡插件决定从状态机收到切换请求到目标状态正式进入之间，每个控制周期如何生成电机帧。需要这层机制，是因为两边的 `qpos/kp/kd` 不一定连续，直接换帧可能让机器人突然动作；保持当前帧、逐步建立增益或混合两端输出，适合的算法也会因状态而异。
+过渡插件决定从状态机收到切换请求到目标状态正式进入之间，每个控制周期如何生成电机帧。需要这层机制，是因为两边的 MIT 命令字段不一定连续，直接换帧可能让机器人突然动作；保持当前帧、逐步建立增益或混合两端输出，适合的算法也会因状态而异。
 
 当前有两种放置方式：
 
@@ -56,6 +56,8 @@ class PoseHoldTransition(SingleClassTransition):
             ctx.last_motor_frame.qpos,
             ctx.last_motor_frame.kp,
             ctx.last_motor_frame.kd,
+            vel=ctx.last_motor_frame.vel,
+            torque=ctx.last_motor_frame.torque,
         )
 
     def apply(self, ctx: RobotControlContext, dt: float, progress: float):
